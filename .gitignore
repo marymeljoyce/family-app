@@ -42,3 +42,5 @@ yarn-error.*
 
 # Secrets: real Supabase keys live here. Only .env.example is committed.
 .env
+build-log.txt
+eas-log.txt
