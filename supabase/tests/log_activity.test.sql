@@ -26,6 +26,8 @@ insert into members (id, family_id, user_id, display_name, role, birthdate) valu
   ('33333333-3333-4333-8333-0000000000b2', '22222222-2222-4222-8222-00000000000b', null, 'Sam', 'child', '2021-01-01');
 
 create temp table logged (k text primary key, id uuid);
+-- The tests write to this table after switching to the authenticated role.
+grant all on logged to authenticated;
 
 ------------------------------------------------------------------------------
 -- As Ana
