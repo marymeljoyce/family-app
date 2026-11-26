@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      # Installs exactly what package-lock.json records; fails if it's out of sync.
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck (app)
+        run: npm run typecheck
+
+      - name: Typecheck (Edge Function)
+        run: deno check --config supabase/functions/weekly-summary/deno.json supabase/functions/weekly-summary/index.ts
+
+      - name: Deno tests
+        run: deno test --config supabase/functions/weekly-summary/deno.json supabase/functions/weekly-summary/ src/lib/
+
+      - name: expo-doctor
+        run: npx expo-doctor

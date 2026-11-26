@@ -119,6 +119,91 @@ export function Notice({ children }: { children: ReactNode }) {
   return <Text style={styles.notice}>{children}</Text>;
 }
 
+/** A row of chips where exactly one option is selected. */
+export function Choice<T extends string | number>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label?: string;
+  options: readonly { value: T; label: string }[];
+  value: T | null;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <View style={styles.field}>
+      {label ? <Text style={styles.label}>{label}</Text> : null}
+      <View style={chipStyles.row} accessibilityRole="radiogroup">
+        {options.map((o) => (
+          <Chip key={String(o.value)} label={o.label} selected={o.value === value} onPress={() => onChange(o.value)} radio />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** A row of chips where any number of options can be selected. */
+export function MultiChoice<T extends string>({
+  label,
+  options,
+  values,
+  onToggle,
+}: {
+  label?: string;
+  options: readonly { value: T; label: string }[];
+  values: readonly T[];
+  onToggle: (value: T) => void;
+}) {
+  return (
+    <View style={styles.field}>
+      {label ? <Text style={styles.label}>{label}</Text> : null}
+      <View style={chipStyles.row}>
+        {options.map((o) => (
+          <Chip key={o.value} label={o.label} selected={values.includes(o.value)} onPress={() => onToggle(o.value)} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function Chip({
+  label,
+  selected,
+  onPress,
+  radio = false,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+  radio?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole={radio ? 'radio' : 'checkbox'}
+      accessibilityState={radio ? { selected } : { checked: selected }}
+      style={[chipStyles.chip, selected && chipStyles.chipSelected]}
+    >
+      <Text style={[chipStyles.text, selected && chipStyles.textSelected]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const chipStyles = StyleSheet.create({
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  chipSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  text: { fontSize: 14, color: colors.text },
+  textSelected: { color: '#fff', fontWeight: '600' },
+});
+
 export function LoadingView() {
   return (
     <View style={styles.center}>

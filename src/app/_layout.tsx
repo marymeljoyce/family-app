@@ -47,6 +47,7 @@ function RootNavigator() {
 
       <Stack.Protected guard={signedIn && hasFamily}>
         <Stack.Screen name="index" />
+        <Stack.Screen name="log" />
         <Stack.Screen name="week" />
         <Stack.Screen name="time-windows" />
       </Stack.Protected>

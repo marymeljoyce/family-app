@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Button, colors, ErrorText, Field, Notice, Screen, Title } from '@/components/ui';
+import { Button, Choice, colors, ErrorText, Field, Notice, Screen, Title } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 
@@ -125,32 +125,6 @@ export default function TimeWindows() {
   );
 }
 
-function Choice<T extends string | number>({
-  options,
-  value,
-  onChange,
-}: {
-  options: { value: T; label: string }[];
-  value: T;
-  onChange: (v: T) => void;
-}) {
-  return (
-    <View style={styles.choices}>
-      {options.map((o) => (
-        <Pressable
-          key={String(o.value)}
-          onPress={() => onChange(o.value)}
-          accessibilityRole="button"
-          accessibilityState={{ selected: o.value === value }}
-          style={[styles.choice, o.value === value && styles.choiceSelected]}
-        >
-          <Text style={[styles.choiceText, o.value === value && styles.choiceTextSelected]}>{o.label}</Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
@@ -163,9 +137,4 @@ const styles = StyleSheet.create({
   rowText: { fontSize: 15, color: colors.text, flexShrink: 1 },
   remove: { fontSize: 14, color: colors.error },
   heading: { fontSize: 16, fontWeight: '600', color: colors.text, marginTop: 8 },
-  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  choice: { borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12 },
-  choiceSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
-  choiceText: { fontSize: 14, color: colors.text },
-  choiceTextSelected: { color: '#fff', fontWeight: '600' },
 });

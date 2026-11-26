@@ -30,9 +30,10 @@ export default function Home() {
 
   return (
     <Screen>
-      <Title subtitle="Activity logging is coming next.">{family?.name}</Title>
+      <Title>{family?.name}</Title>
 
-      <Button title="See this week's summary" onPress={() => router.push('/week')} />
+      <Button title="Log an activity" onPress={() => router.push('/log')} />
+      <Button title="See this week's summary" variant="secondary" onPress={() => router.push('/week')} />
 
       <View style={styles.list}>
         {children?.length === 0 ? (
