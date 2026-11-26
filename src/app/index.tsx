@@ -34,6 +34,7 @@ export default function Home() {
 
       <Button title="Log an activity" onPress={() => router.push('/log')} />
       <Button title="See this week's summary" variant="secondary" onPress={() => router.push('/week')} />
+      <Button title="Invite your partner" variant="secondary" onPress={() => router.push('/invite')} />
 
       <View style={styles.list}>
         {children?.length === 0 ? (

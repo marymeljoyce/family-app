@@ -1,24 +1,93 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { Button, colors, ErrorText, Field, Screen, Title } from '@/components/ui';
+import { Button, colors, ErrorText, Field, LoadingView, Screen, Title } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { addChild, type Child } from '@/lib/children';
 import { birthdateError, formatAge } from '@/lib/dates';
 import { createFamily } from '@/lib/families';
+import { acceptInvite, declineInvite, type MyInvite, myInvites } from '@/lib/invites';
 import { supabase } from '@/lib/supabase';
 
-// Two steps in one screen. Once createFamily succeeds the user "has a family",
-// and the root layout would swap this screen for home. So the family id is
-// kept here locally, and the layout is only told (refreshFamily) when the
-// parent taps Done.
+// Onboarding. If a partner has invited this email, offer to join their family
+// first. Otherwise two steps in one screen: create a family, then add children.
+// Once createFamily succeeds the user "has a family", and the root layout would
+// swap this screen for home. So the family id is kept here locally, and the
+// layout is only told (refreshFamily) when the parent taps Done.
 export default function Onboarding() {
   const [family, setFamily] = useState<{ id: string; name: string } | null>(null);
+  const [invites, setInvites] = useState<MyInvite[] | null>(null);
 
+  useEffect(() => {
+    // If the lookup fails, fall through to creating a family rather than blocking.
+    myInvites().then(setInvites, () => setInvites([]));
+  }, []);
+
+  if (invites === null) return <LoadingView />;
+  if (!family && invites.length > 0) {
+    return <JoinFamilyStep invite={invites[0]} onDismissed={() => setInvites(invites.slice(1))} />;
+  }
   return family ? (
     <AddChildrenStep familyId={family.id} familyName={family.name} />
   ) : (
     <CreateFamilyStep onCreated={setFamily} />
+  );
+}
+
+function JoinFamilyStep({ invite, onDismissed }: { invite: MyInvite; onDismissed: () => void }) {
+  const { refreshFamily } = useAuth();
+  const [displayName, setDisplayName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [joining, setJoining] = useState(false);
+  const [declining, setDeclining] = useState(false);
+
+  async function handleJoin() {
+    if (!displayName.trim()) {
+      setError('Please add your name.');
+      return;
+    }
+    setError(null);
+    setJoining(true);
+    try {
+      await acceptInvite(invite.invite_id, displayName);
+      await refreshFamily(); // root layout now shows home
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
+      setJoining(false);
+    }
+  }
+
+  async function handleDecline() {
+    setDeclining(true);
+    try {
+      await declineInvite(invite.invite_id);
+      onDismissed();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
+      setDeclining(false);
+    }
+  }
+
+  const who = invite.invited_by_name ? `${invite.invited_by_name} invited you` : "You've been invited";
+  return (
+    <Screen>
+      <Title subtitle={`${who} to join ${invite.family_name} as a parent. You'll share the same activities, children and weekly summary.`}>
+        Join {invite.family_name}
+      </Title>
+      <Field
+        label="Your name"
+        hint="How you'll appear to your family."
+        value={displayName}
+        onChangeText={setDisplayName}
+        placeholder="Ben"
+        autoCapitalize="words"
+        autoComplete="given-name"
+        onSubmitEditing={handleJoin}
+      />
+      <ErrorText>{error}</ErrorText>
+      <Button title={`Join ${invite.family_name}`} onPress={handleJoin} loading={joining} disabled={declining} />
+      <Button title="Decline and set up my own family" variant="secondary" onPress={handleDecline} loading={declining} disabled={joining} />
+    </Screen>
   );
 }
 
@@ -50,7 +119,7 @@ function CreateFamilyStep({
 
   return (
     <Screen>
-      <Title subtitle="Start by setting up your family. You can invite a co-parent later.">
+      <Title subtitle="Start by setting up your family. You can invite a co-parent later. If your partner has already invited you, sign in with the email they used.">
         Your family
       </Title>
       <Field

@@ -15,10 +15,13 @@ It's a solo portfolio project, built with React Native (Expo), Supabase (Postgre
 
 | Screen | What the parent does |
 |---|---|
-| Onboarding | Creates a family and adds children. Children have no accounts; their profiles are managed by a parent. |
+| Onboarding | Creates a family and adds children, or joins a partner's family from an invite. Children have no accounts; their profiles are managed by a parent. |
 | Log an activity | Records something that happened: a title, the time, the kind of time (one-on-one, family, personal, work…), who was there, how a parent was involved, and which development areas each child got from it. Can be marked private. |
 | This week | Shows a short summary and up to three opportunity cards, each with a suggested activity and, where the family's schedule allows, a suggested time. Each card asks "Is this real?" |
 | Times that work for us | The family's usual free windows. These are the only source of suggested times. |
+| Invite your partner | Invites a co-parent by email. They join as a parent with exactly the same access. |
+
+**Co-parent invites.** An invite is tied to an email address. The partner signs up or signs in with that address. Once Supabase has confirmed they own it, onboarding offers to join the family, and they become a `parent` member. After that, every existing access rule applies to them, because the rules are based on membership. The app doesn't send email itself; that would need an email provider, or the service-role key. Instead the inviting parent shares a message through the phone's share sheet. The email match is what protects the invite, so the message is safe to forward. Invites expire after 14 days, a family can have at most 5 open, and an account can belong to only one family.
 
 ## Architecture
 
@@ -120,7 +123,7 @@ The first `expo run:android` compiles the native modules and takes a while. Afte
 |---|---|---|---|
 | Validator, Edge Function, token rendering, logging form | Deno tests (67) | Every validation rule and reason code; fallback on no key, timeout, 429, malformed JSON and refusal; rate limits and cache; the request body containing nothing identifying; number formatting; form validation | Yes |
 | Live AI path | Deno test, opt-in | The real model names the pinned gaps and passes validation. Costs one API call. | No: `RUN_LIVE_AI=1` |
-| Database | pgTAP (`supabase/tests/`) | Statistics, gap rules, week boundaries and timezones, single-child families, slots, private events, access between families, feedback, activity logging | Yes |
+| Database | pgTAP (`supabase/tests/`) | Statistics, gap rules, week boundaries and timezones, single-child families, slots, private events, access between families, feedback, activity logging, co-parent invites | Yes |
 | App type-check | `tsc` | Whole app | Yes |
 | Project health | `expo-doctor` | Dependency versions and config | Yes |
 
@@ -140,7 +143,7 @@ The acceptance criteria were written as tests before the implementation; the spe
 Being honest about the gaps:
 
 - **The core assumption is untested.** The riskiest question, whether tired parents will log at all, is meant to be answered by a one-week test with 10 parents (`docs/problem-validation.md`). That test hasn't been run. The app was built ahead of it.
-- **No co-parent invite.** A second parent can't join a family yet, so the shared-record and partner-load features only work with fixture data.
+- **Invites are shared, not emailed.** The app has no email provider, so the inviting parent shares the message themselves. Also, a parent can't yet be removed from a family, and an account can only belong to one family.
 - **Logged activities can't be edited or deleted** in the app, and there's no list of past activities.
 - **Recurring events aren't expanded**, and only the last completed week can be summarised.
 - **CI doesn't check route names.** Expo's generated route types are gitignored, so in CI the type-check accepts any route string.
