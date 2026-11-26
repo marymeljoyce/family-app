@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -29,7 +30,9 @@ export default function Home() {
 
   return (
     <Screen>
-      <Title subtitle="Activities and weekly insights are coming next.">{family?.name}</Title>
+      <Title subtitle="Activity logging is coming next.">{family?.name}</Title>
+
+      <Button title="See this week's summary" onPress={() => router.push('/week')} />
 
       <View style={styles.list}>
         {children?.length === 0 ? (

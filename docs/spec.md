@@ -60,7 +60,7 @@ Top-level fields:
 | `data_quality` | object | `done_events` (fact id), `days_with_logs` (fact id), `parents_who_logged` (array of refs), `parent_count` (integer), `thin_data` (boolean, see section 7.1). |
 | `members` | array | `{ ref, role: "parent" \| "child", age_years? }`. Age appears for children only. No names, no birthdates. |
 | `facts` | array | `{ id, key, subject, label, value, unit }`. `key` is a stable machine name, for example `one_on_one_minutes`, `domain_minutes:language`, `domain_minutes_prev4_avg:language`, `time_type_minutes:personal`, `parent_led_minutes`, `parent_led_share:P1`, `done_events`, or `days_with_logs`. Tests and code use `key`, never `label`. `subject` is a member ref or `"family"`. `unit` is one of `minutes`, `sessions`, `events`, `days`, `percent`. `value` is an integer, computed in SQL. `label` is a fixed English phrase chosen by SQL, such as `"one-on-one minutes this week"`. |
-| `candidates` | array | Candidate gaps produced by the rules in section 7. `{ id, kind, severity, pinned, members, fact_ids, suggested_parent?, slot_options }`. |
+| `candidates` | array | Candidate gaps produced by the rules in section 7. `{ id, kind, severity, pinned, members, fact_ids, suggested_parent?, domain?, slot_options }`. `domain` is the domain key for `domain_drop` and `domain_zero`. |
 | `slots` | array | Free time windows in the coming week. `{ id, day_label, part_of_day, for_members }`. The model sees `day_label` (e.g. `"Tuesday"`) and `part_of_day` (`"late afternoon"`, `"evening"`, `"weekend morning"`, `"weekend afternoon"`), not exact times. The app shows the exact times. |
 
 The facts produced for each week:
@@ -227,7 +227,7 @@ The handler checks the first two:
 `validateOutput(stats, output)` checks the rest:
 
 3. The output matches the schema (`schema_invalid`).
-4. Opportunity count: 2 or 3 when there are 2 or more candidates, 1 when there is 1 candidate, and 0 when there are none (`count_wrong`). There is never more than one opportunity per candidate, so nothing is padded.
+4. Opportunity count (`count_wrong`). The maximum is the smaller of 3 and the number of candidates. The minimum is 0 when there are no candidates; otherwise it is the smaller of 2 and the number of distinct candidate kinds. Candidates of one kind may be grouped into a single opportunity, so two `one_on_one_zero` candidates can produce one card. In practice that means 2 or 3 opportunities when there are 2 or more candidates of different kinds, 1 when there is 1 candidate, and 0 when there are none. There is never more than one opportunity per candidate, so nothing is padded.
 5. Every `candidate_ids` entry exists in the input (`candidate_unknown`). No candidate appears in two opportunities (`candidate_duplicate`).
 6. Every candidate with `pinned: true` appears in some opportunity (section 7.2) (`pinned_missing`).
 7. `kind`, `severity`, and `member_refs` match the referenced candidates as described in section 4.1 (`candidate_mismatch`).
@@ -235,7 +235,7 @@ The handler checks the first two:
 9. Every token is well formed and refers to a fact or member that exists (`bad_token`). Every `{fact:ID}` token in an opportunity refers to a fact in that opportunity's candidates' `fact_ids` (`fact_out_of_scope`). Tokens in `summary` may refer to any fact.
 10. **No numbers outside tokens** (`number_in_text`). After removing tokens and the fixed phrase "one-on-one", the text contains no digits and no number words. The list of number words is: zero through twenty, thirty, forty, fifty, hundred, once, twice, half, double, dozen, single, couple of. ("Couple" on its own is allowed, because of `couple` time.) This is how the rule "no number in the output disagrees with the input" is enforced: the model cannot write a number at all.
 11. **Tone check** (`tone_word`). The text contains none of a short list of judging words: fail/failed/failing, neglect, behind, lacking, poor, bad, should have, must, guilt, worst. (Guess: the list is a starting point. The test with 10 parents will show what else stings.)
-12. String lengths are within the limits in section 4.1, with about 20% tolerance (guess) so a slightly long but otherwise good summary isn't thrown away (`too_long`).
+12. String lengths are within the limits in section 4.1, with about 20% tolerance (guess) so a slightly long but otherwise good summary isn't thrown away (`too_long`). Implemented as word counts, with tokens counting as words: summary 72, title 10, description 60, suggested activity 36.
 
 The handler records its own reason codes for failures that happen before validation: `no_api_key`, `api_timeout`, `api_rate_limited`, and `api_error`.
 
@@ -425,7 +425,7 @@ Per family per week, with about 1 to 3 calls (one per day the statistics change 
 
 ## 13. Acceptance criteria
 
-The acceptance criteria are written as runnable tests. **The tests are the source of truth.** If this section and a test disagree, the test wins, and this section should be fixed. None of the tests pass yet, because none of the code exists. They define the contract the implementation has to meet.
+The acceptance criteria are written as runnable tests. **The tests are the source of truth.** If this section and a test disagree, the test wins, and this section should be fixed. The Deno suites pass against the implementation. The pgTAP suite has not been run yet, because it needs the Supabase CLI and Docker.
 
 | Suite | File | Runs with | Needs |
 |---|---|---|---|
@@ -522,37 +522,40 @@ The Deno tests stub the model, so they cost nothing and use no network. The live
 
 The rule-based path never leaves Postgres. The AI path adds one call to Anthropic, which receives only pseudonymous statistics.
 
-### Files to create
+### Files
 
-Already written (tests and fixtures, section 13):
+Tests and fixtures (section 13):
 
 | File | Purpose |
 |---|---|
 | `supabase/tests/weekly_summary.test.sql` | pgTAP acceptance tests for the database. |
-| `supabase/functions/weekly-summary/deno.json` | Deno import map: `@anthropic-ai/sdk`, `zod`, and `@std/assert`. `@anthropic-ai/sdk` is pinned to `^1.14.0`. That version has the `RateLimitError` constructor and `beta.messages.parse` that the tests rely on. Pin `zod` when implementing, to a version `zodOutputFormat` supports. |
+| `supabase/functions/weekly-summary/deno.json` and `deno.lock` | Deno import map and lock file. `@anthropic-ai/sdk` is pinned to `^1.14.0`, `zod` to `^4`, and `@supabase/supabase-js` to `^2.119.2`. |
 | `supabase/functions/weekly-summary/test_fixtures.ts` | Shared fixtures for the Deno tests. |
 | `supabase/functions/weekly-summary/validate.test.ts` | Validator tests. |
 | `supabase/functions/weekly-summary/handler.test.ts` | Handler tests, with the model and store stubbed. |
 | `supabase/functions/weekly-summary/render.test.ts` | Tests for rendering tokens. |
-| `supabase/functions/weekly-summary/live.test.ts` | Opt-in test against the real API. |
+| `supabase/functions/weekly-summary/live.test.ts` | Opt-in test against the real API. Skipped unless `RUN_LIVE_AI=1` and `ANTHROPIC_API_KEY` are set and `--allow-env` is passed. |
 
-Still to create:
+Implementation:
 
 | File | Purpose |
 |---|---|
-| `supabase/migrations/<timestamp>_weekly_summary.sql` | `family_time_windows`, `insight_runs`, `insight_feedback`, the new `insights` columns, RLS policies, and the functions `weekly_stats`, `weekly_opportunities_rules`, and `save_weekly_run`. |
-| `supabase/functions/weekly-summary/handler.ts` | `createHandler(deps)`, plus `MODEL_ID` and `MODEL_TIMEOUT_MS`. Handles authentication, the cache and rate limit, choosing between AI and rules, and saving. Its dependencies are passed in, so it can be tested. |
-| `supabase/functions/weekly-summary/index.ts` | Connects the real dependencies (the Anthropic client, and a Supabase client using the caller's JWT) and calls `Deno.serve`. |
-| `supabase/functions/weekly-summary/prompt.ts` | System prompt (versioned) and statistics serialisation. |
+| `supabase/migrations/20261127000000_weekly_summary.sql` | The tables `family_time_windows`, `insight_runs` and `insight_feedback`; the new `insights` columns; RLS. Client-callable functions: `weekly_stats`, `weekly_opportunities_rules`, `weekly_ai_call_stats` and `save_weekly_run`. Private helpers: `weekly_compute`, `rules_opportunity`, `weekly_rules_from_bundle`, `week_events`, `resolve_week` and `wk_slot_key`. |
+| `supabase/functions/weekly-summary/types.ts` | Shared types for the statistics bundle. |
 | `supabase/functions/weekly-summary/schema.ts` | Zod schema for the output, used for structured outputs and parsing. |
 | `supabase/functions/weekly-summary/validate.ts` | `validateOutput(stats, output)`: the checks in section 6, with reason codes. |
-| `src/lib/weeklySummary.ts` | App-side call to the Edge Function, falling back to the rules RPC. |
-| `src/lib/renderTokens.ts` | `formatFact` and `renderText`, which replace tokens with names and formatted values. Shared by both paths. No React Native imports. |
-| `src/app/week.tsx` | Weekly view: summary, opportunity cards, feedback buttons, empty state, and the invitation to add time windows. |
+| `supabase/functions/weekly-summary/prompt.ts` | The versioned system prompt, and serialisation of the statistics. |
+| `supabase/functions/weekly-summary/handler.ts` | `createHandler(deps)`, plus `MODEL_ID` and `MODEL_TIMEOUT_MS`. Handles authentication, the cache and rate limit, choosing between AI and rules, and saving. |
+| `supabase/functions/weekly-summary/index.ts` | Connects the real Anthropic client and a Supabase client that uses the caller's JWT, then calls `Deno.serve`. |
+| `src/lib/renderTokens.ts` | `formatFact` and `renderText`. Shared by both paths. No React Native imports. |
+| `src/lib/weeklySummary.ts` | Calls the Edge Function, and falls back to the database functions when it can't be reached. Also records feedback. |
+| `src/app/week.tsx` | Weekly view: summary, opportunity cards, feedback buttons, empty state, the invitation to add time windows, and the footnote. |
 | `src/components/OpportunityCard.tsx` | One opportunity card. |
-| A screen for time windows, not yet named | Where parents enter the times that usually work for them (open question 5). |
+| `src/app/time-windows.tsx` | A simple screen to add and remove the times that usually work for the family. |
 
-The Edge Function imports `@anthropic-ai/sdk` and `zod` through its own `deno.json`. They are not added to the app's `package.json`. The app's `tsconfig.json` excludes `supabase/functions`, so the app's type check doesn't try to compile Deno code.
+The Edge Function imports its dependencies through its own `deno.json`. They are not added to the app's `package.json`. The app's `tsconfig.json` excludes `supabase/functions`, so the app's type check doesn't try to compile Deno code.
+
+**Deploying:** run `supabase db push`, then `supabase secrets set ANTHROPIC_API_KEY=…`, then `supabase functions deploy weekly-summary`. Optionally set `AI_DAILY_CAP` (default 500). Without the key, the function still answers from the rule-based path.
 
 ## 15. Open questions
 
@@ -560,7 +563,7 @@ The Edge Function imports `@anthropic-ai/sdk` and `zod` through its own `deno.js
 2. Should parents be able to see the current, partial week ("so far this week")? If so, the zero-based rules need a different threshold midweek.
 3. Recurring events: does logging ever create recurring rows that need expanding? If the logging flow only creates one-off `done` events, this can stay out of scope.
 4. Private events: is counting them in the creator's totals acceptable, given that the other parent can then see, for example, that personal time was logged? Or should private minutes count only in the creator's own view?
-5. Resolved: slots come only from the family's own time windows, planned events and goals. There are no defaults (section 7.5). Still open: what the screen for entering time windows looks like, and whether onboarding should ask for them.
+5. Resolved: slots come only from the family's own time windows, planned events and goals, with no defaults (section 7.5). There is now a basic screen for entering windows (`src/app/time-windows.tsx`). Still open: whether onboarding should ask for them.
 6. Month goals: pro-rate them as in section 5.3, or leave them out of v1?
 7. Should the "real / not real" feedback be compared between the AI path and the rule-based path? Storing `source` makes this possible, and it is the most direct evidence of whether the model improves on the rules.
 8. A retry on validation failure: worth the extra cost later, once failure rates are known?

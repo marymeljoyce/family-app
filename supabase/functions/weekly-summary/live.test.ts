@@ -15,7 +15,14 @@ import { bundleA, clone, FAMILY_ID, rulesOutputA } from "./test_fixtures.ts";
 // deno-lint-ignore no-explicit-any
 type Any = any;
 
-const enabled = Deno.env.get("RUN_LIVE_AI") === "1" && !!Deno.env.get("ANTHROPIC_API_KEY");
+// Reading env needs --allow-env; without it the test is skipped, not crashed.
+function readEnv(name: string): string | undefined {
+  return Deno.permissions.querySync({ name: "env", variable: name }).state === "granted"
+    ? Deno.env.get(name)
+    : undefined;
+}
+
+const enabled = readEnv("RUN_LIVE_AI") === "1" && !!readEnv("ANTHROPIC_API_KEY");
 
 Deno.test({
   name: "live: the real model names the pinned gaps and passes validation (AC1, AC2, AC3)",
@@ -24,7 +31,7 @@ Deno.test({
     const client = new Anthropic();
     const saved: Any[] = [];
     const handler = createHandler({
-      apiKey: Deno.env.get("ANTHROPIC_API_KEY"),
+      apiKey: readEnv("ANTHROPIC_API_KEY"),
       model: { parse: (params: Any, options: Any) => client.beta.messages.parse(params, options) },
       storeFor: () => ({
         weeklyStats: () => Promise.resolve(clone(bundleA)),
