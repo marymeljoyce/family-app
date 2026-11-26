@@ -1,0 +1,136 @@
+# Family Time
+
+[![CI](https://github.com/marymeljoyce/family-app/actions/workflows/ci.yml/badge.svg)](https://github.com/marymeljoyce/family-app/actions/workflows/ci.yml)
+
+A mobile app for parents of young children (0–8). Parents log what the family actually did during the week: who was there, what kind of time it was, and which areas of a child's development it touched. Each week the app names two or three specific, non-judgmental "opportunities", for example *"Mia had 0 min of one-on-one time this week"*, with an idea for what to do and a free slot from the family's own schedule.
+
+It's a solo portfolio project, built with React Native (Expo), Supabase (Postgres, auth, row-level security, Edge Functions) and the Anthropic API.
+
+- **Why it exists, and how it will be validated before going further:** [`docs/problem-validation.md`](docs/problem-validation.md)
+- **What v1 is and isn't:** [`docs/PRD.md`](docs/PRD.md)
+- **The AI feature in detail:** [`docs/spec.md`](docs/spec.md)
+- **What I learned building it:** [`docs/reflection.md`](docs/reflection.md)
+
+## What it does
+
+| Screen | What the parent does |
+|---|---|
+| Onboarding | Creates a family and adds children. Children have no accounts; their profiles are managed by a parent. |
+| Log an activity | Records something that happened: a title, the time, the kind of time (one-on-one, family, personal, work…), who was there, how a parent was involved, and which development areas each child got from it. Can be marked private. |
+| This week | Shows a short summary and up to three opportunity cards, each with a suggested activity and, where the family's schedule allows, a suggested time. Each card asks "Is this real?" |
+| Times that work for us | The family's usual free windows. These are the only source of suggested times. |
+
+## Architecture
+
+```
+ Expo app ──── supabase-js (user's JWT) ────► Postgres + RLS
+   │                                            ▲
+   │ POST weekly-summary                        │ rpc (same JWT)
+   ▼                                            │
+ Supabase Edge Function (Deno) ─────────────────┘
+   │  statistics only: pseudonymous refs, ages, minutes
+   ▼
+ Anthropic Messages API (claude-opus-5-5, structured JSON output)
+```
+
+- **Postgres does the maths.** `weekly_stats()` computes every number in the summary, finds candidate gaps with fixed rules, and works out free slots from the family's time windows minus planned events. `weekly_opportunities_rules()` turns those candidates into finished cards with no AI at all.
+- **The Edge Function** (`supabase/functions/weekly-summary/`) sends the statistics to the model, checks the response, and falls back to the rule-based result if anything goes wrong.
+- **The app** renders whichever result it gets, in one shared format. If the Edge Function is unreachable, the app calls the database functions directly.
+- **Security:** every request runs as the signed-in parent. Row-level security and `security definer` functions with explicit parent checks control access. The service-role key is never used, in the app or in the function.
+
+```
+src/app/                  screens (Expo Router)
+src/lib/                  data access, token rendering, logging form logic
+schema.sql                base tables
+supabase/migrations/      RLS, constraints and seed data, the weekly summary, activity logging
+supabase/functions/       weekly-summary Edge Function and its tests
+supabase/tests/           pgTAP database tests
+docs/                     problem validation, PRD, spec, reflection, demo script
+```
+
+## The AI feature and its design decisions
+
+The model's job is narrow: **choose which of the pre-computed gaps matter most this week, put them in order, and write the words.** Everything else stays deterministic. The full reasoning is in [`docs/spec.md`](docs/spec.md).
+
+1. **The model never writes a number.** Numbers are referenced as placeholders (`{fact:F4}`), which the app fills in from the SQL values. A validator rejects any digit or number word ("four", "twice", "a couple of") outside a placeholder. So "no number in the output disagrees with the input" isn't a hope; the format makes it impossible.
+2. **SQL picks the candidates; the model picks among them.** Two kinds of gap are *pinned* and must always appear: a child with no one-on-one time, and a parent with no personal time. Severity is decided in SQL, not by the model.
+3. **No names reach Anthropic.** The model sees `C1`, `P2`, children's ages in whole years, and minutes. Names, birthdates, event titles, notes and ids stay in the database. A test checks the actual request body.
+4. **Structured output plus a second check.** The response must match a Zod schema (via the API's structured outputs). It is then checked again against the candidates, in a fixed order: count, every pinned gap present, kinds and severities copied correctly, valid slots, valid placeholders, facts used only in their own card, no numbers, tone, and length. Each failure has its own reason code, which is stored with the run.
+5. **The fallback is the same feature, not an error state.** No API key, a timeout, a rate limit, a refusal or malformed JSON all lead to the rule-based result from SQL, in the same shape, so parents always see opportunities. The footnote reads "Written with AI…" or "Based on your logged activities".
+6. **Only real gaps, never padding.** A quiet week, or a family with one child, can get one card or none. The app never invents a generic suggestion to fill space.
+7. **Slots come only from the family's schedule.** There are no built-in "good times". If the family hasn't entered any windows, no time is suggested.
+8. **Cost control.** Results are cached by a hash of the statistics. There is a limit of 3 model calls per family per day, and a global daily cap. The estimate is $0.03–0.05 per call; this hasn't been measured yet, and real token counts are logged per run.
+9. **Measuring whether it works.** Each card's "Is this real?" answer is stored in `insight_feedback`. That is the PRD's main quality metric, and it can be compared between AI-written and rule-based cards.
+
+## Running it locally
+
+**Prerequisites**
+- Node 26, which is what CI uses.
+- Android Studio, with an Android SDK, an emulator or device, and the NDK. Builds so far have used NDK 27.1.12297006.
+- A Supabase project, either hosted or local with the Supabase CLI and Docker.
+- Optional: an Anthropic API key. Without one, the weekly summary uses the rule-based path.
+
+**1. Supabase**
+
+For a hosted project, open the SQL editor and run these files in order:
+
+1. `schema.sql`
+2. `supabase/migrations/20261123000000_rls_constraints_seed.sql`
+3. `supabase/migrations/20261127000000_weekly_summary.sql`
+4. `supabase/migrations/20261128000000_log_activity.sql`
+
+Then deploy the Edge Function:
+
+```sh
+npx supabase login
+npx supabase link --project-ref <your-project-ref>
+npx supabase secrets set ANTHROPIC_API_KEY=<key>   # optional
+npx supabase functions deploy weekly-summary
+```
+
+**2. Environment**
+
+```sh
+cp .env.example .env
+```
+
+Fill in `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` from your project's API settings. These values are bundled into the app and are public. Never put the service-role key here.
+
+**3. Install and run**
+
+```sh
+npm install          # or: npm ci, to install exactly what package-lock.json records
+npx expo run:android
+```
+
+The first `expo run:android` compiles the native modules and takes a while. After that, `npm start` and the dev client are enough for JavaScript changes.
+
+## Testing
+
+| Layer | Tool | What it covers | Runs in CI |
+|---|---|---|---|
+| Validator, Edge Function, token rendering, logging form | Deno tests (67) | Every validation rule and reason code; fallback on no key, timeout, 429, malformed JSON and refusal; rate limits and cache; the request body containing nothing identifying; number formatting; form validation | Yes |
+| Live AI path | Deno test, opt-in | The real model names the pinned gaps and passes validation. Costs one API call. | No: `RUN_LIVE_AI=1` |
+| Database | pgTAP (`supabase/tests/`) | Statistics, gap rules, week boundaries and timezones, single-child families, slots, private events, access between families, feedback, activity logging | Not yet (see below) |
+| App type-check | `tsc` | Whole app | Yes |
+| Project health | `expo-doctor` | Dependency versions and config | Yes |
+
+```sh
+npm run typecheck
+deno test --config supabase/functions/weekly-summary/deno.json supabase/functions/weekly-summary/ src/lib/
+```
+
+The acceptance criteria were written as tests before the implementation; the spec's section 13 maps each criterion to its tests. CI (`.github/workflows/ci.yml`) runs `npm ci`, both type-checks, the Deno tests and `expo-doctor` on every push and pull request.
+
+## What's unfinished
+
+Being honest about the gaps:
+
+- **The core assumption is untested.** The riskiest question, whether tired parents will log at all, is meant to be answered by a one-week test with 10 parents (`docs/problem-validation.md`). That test hasn't been run. The app was built ahead of it.
+- **The pgTAP suites have never run on real Supabase.** The SQL was smoke-tested in PGlite (Postgres compiled to WebAssembly) against the same fixtures. To run pgTAP with `supabase test db`, the repo first needs `supabase/config.toml` (from `supabase init`), and `schema.sql` needs to become the first migration. Until then the CLI would apply the migrations without the base tables they alter.
+- **No co-parent invite.** A second parent can't join a family yet, so the shared-record and partner-load features only work with fixture data.
+- **Logged activities can't be edited or deleted** in the app, and there's no list of past activities.
+- **Recurring events aren't expanded**, and only the last completed week can be summarised.
+- **CI doesn't check route names.** Expo's generated route types are gitignored, so in CI the type-check accepts any route string.
+- **No iOS build** has been attempted.
+- **The time-windows and logging screens use typed date and time fields** rather than native pickers.
