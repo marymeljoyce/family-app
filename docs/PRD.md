@@ -18,7 +18,7 @@ Parents of young children can't easily see how their family's time is actually s
 
 1. A parent can log an activity in a few taps after the children are asleep, including who was involved, which child, roughly how long, and which development domain it covered.
 2. Both parents in a family can see and add to the same record.
-3. Once a week, each family gets a summary that names 2 to 3 specific gaps (called "opportunities" in the app, as CLAUDE.md requires) drawn from their own logs. Each gap refers to a child, a domain or type of time, and a number.
+3. Once a week, each family gets a summary that names up to 3 specific gaps (called "opportunities" in the app, as CLAUDE.md requires) drawn from their own logs. Each gap refers to a child, a domain or type of time, and a number. Only gaps that actually fire are shown. A quiet week, or a single-child family, may get fewer, and the summary never pads with a generic one.
 4. For each gap, the parent can mark whether it is real. This gives us the main quality signal.
 
 ## 4. Non-goals for v1, with reasons
@@ -39,7 +39,7 @@ These are deferred, not rejected. The reasons are the author's.
 2. As a parent, I mark which child an activity was for and which development domain it touched, so that the weekly summary can show balance between children and across domains.
 3. As a parent, I mark whether I led the activity, was present for it, or the child did it on their own, so that the summary reflects actual involvement and not just time spent nearby.
 4. As a parent, I see the activities my partner logged, so that we both work from the same record instead of memory.
-5. As a parent, I get one weekly summary that names 2 to 3 specific opportunities from our own week, so that I know what to change rather than feeling vaguely behind.
+5. As a parent, I get one weekly summary that names up to 3 specific opportunities from our own week, so that I know what to change rather than feeling vaguely behind.
 6. As a parent, I mark each opportunity as real or not real, so that the app learns what matters to my family, and so that we can measure whether the summary is useful.
 7. As a parent, I mark an event as private, so that personal or couple time can count towards balance without being shown in detail to my partner. (The schema already supports `events.is_private`. Whether parents want this in v1 is a guess.)
 8. As a parent, I add my children's profiles without them needing accounts, so that I control their data.

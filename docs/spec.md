@@ -23,7 +23,7 @@ The app shows the same kind of result whichever path produced it. The opportunit
 ## 2. Week boundary
 
 - A week runs from Monday 00:00 to the following Monday 00:00 in the family's timezone (`families.timezone`, an IANA name such as `Asia/Manila`). (Guess: Monday start, following ISO weeks. Some families may think of the week as Sunday to Saturday. See open questions.)
-- The function takes an optional `week_start` (a local date, which must be a Monday). If it is not given, it defaults to the Monday of the last completed week in the family's timezone.
+- The function takes an optional `week_start` (a local date, which must be a Monday; any other day raises SQLSTATE `22023`). If it is not given, it defaults to the Monday of the last completed week in the family's timezone.
 - The local week is converted to a pair of UTC instants. The start is the local Monday 00:00 interpreted in the family's timezone, and the end is the next local Monday 00:00 interpreted the same way. All filtering happens on `timestamptz` values against those two instants. Doing the conversion this way means daylight saving weeks of 167 or 169 hours come out correctly. (The Philippines has no daylight saving, but other families might.)
 - **Events that cross the boundary are clipped.** An event's minutes for the week are the overlap between `[starts_at, ends_at)` and `[week_start_utc, week_end_utc)`. An event from Sunday 23:30 to Monday 00:30 contributes 30 minutes to each week.
 - **Which events count.** Only events with `status = 'done'` count toward statistics. Planned events are used only to find free slots (section 7.5). Skipped events are ignored. This means the logging flow must save logged activities as `done`.
@@ -41,14 +41,15 @@ The app shows the same kind of result whichever path produced it. The opportunit
 | `event_attendees` | `event_id`, `member_id`, `is_lead` | Who took part, and who led. |
 | `event_domains` | `event_id`, `child_id`, `domain_id` | Which child the event was for, and which development domain it covered. |
 | `domains` | `id`, `key` | Domain keys: `physical`, `language`, `social_emotional`, `cognitive_creative`, `independence`. |
-| `goals` | `id`, `family_id`, `owner_member_id`, `metric`, `target`, `period`, `domain_id`, `time_type`, `child_id`, `active` | Comparing the week against goals. `title` is **not sent to the model**. The app displays it. |
+| `goals` | `id`, `family_id`, `owner_member_id`, `metric`, `target`, `period`, `domain_id`, `time_type`, `child_id`, `active` | Comparing the week against goals, and setting the length of suggested slots (section 7.5). `title` is **not sent to the model**. The app displays it. |
+| `family_time_windows` (new) | `family_id`, `member_id`, `weekday`, `starts_at`, `ends_at`, `purpose` | The times the family says usually work for them. These are the only source of suggested slots (section 7.5). |
 | `checkins` | `event_id`, `member_id`, `quality` | Optional context: number of check-ins and average quality for a child's one-on-one sessions. No gap rule uses check-ins in v1, because the data will be sparse. |
 
 **Private events** (`is_private = true`) count toward the creator's minutes by time type, because otherwise personal time would always look like zero. Only aggregate minutes are used. No per-event detail from a private event reaches the model or the other parent. This needs a security-definer SQL function (section 12), because RLS hides private events from the other parent. See open questions about whether the totals alone reveal too much.
 
 ### 3.2 The statistics object sent to the model
 
-The function builds one JSON object, version 1. Every number the model is allowed to refer to is a **fact** with an id. Members are referred to by short pseudonymous refs (`P1`, `P2` for parents and `C1`, `C2` for children), assigned in a stable order (role, then `created_at`). The app maps refs back to member ids and names.
+The function builds one JSON object, version 1. Every number the model is allowed to refer to is a **fact** with an id. Members are referred to by short pseudonymous refs (`P1`, `P2` for parents and `C1`, `C2` for children), assigned in a stable order: parents before children, then by `created_at`, then by `id`. The app maps refs back to member ids and names.
 
 Top-level fields:
 
@@ -58,7 +59,7 @@ Top-level fields:
 | `week` | object | `start_local` (date), `end_local_exclusive` (date), `timezone` (string). No UTC times; the model doesn't need them. |
 | `data_quality` | object | `done_events` (fact id), `days_with_logs` (fact id), `parents_who_logged` (array of refs), `parent_count` (integer), `thin_data` (boolean, see section 7.1). |
 | `members` | array | `{ ref, role: "parent" \| "child", age_years? }`. Age appears for children only. No names, no birthdates. |
-| `facts` | array | `{ id, subject, label, value, unit }`. `subject` is a member ref or `"family"`. `unit` is one of `minutes`, `sessions`, `events`, `days`, `percent`. `value` is an integer, computed in SQL. `label` is a fixed English phrase chosen by SQL, such as `"one-on-one minutes this week"`. |
+| `facts` | array | `{ id, key, subject, label, value, unit }`. `key` is a stable machine name, for example `one_on_one_minutes`, `domain_minutes:language`, `domain_minutes_prev4_avg:language`, `time_type_minutes:personal`, `parent_led_minutes`, `parent_led_share:P1`, `done_events`, or `days_with_logs`. Tests and code use `key`, never `label`. `subject` is a member ref or `"family"`. `unit` is one of `minutes`, `sessions`, `events`, `days`, `percent`. `value` is an integer, computed in SQL. `label` is a fixed English phrase chosen by SQL, such as `"one-on-one minutes this week"`. |
 | `candidates` | array | Candidate gaps produced by the rules in section 7. `{ id, kind, severity, pinned, members, fact_ids, suggested_parent?, slot_options }`. |
 | `slots` | array | Free time windows in the coming week. `{ id, day_label, part_of_day, for_members }`. The model sees `day_label` (e.g. `"Tuesday"`) and `part_of_day` (`"late afternoon"`, `"evening"`, `"weekend morning"`, `"weekend afternoon"`), not exact times. The app shows the exact times. |
 
@@ -105,6 +106,8 @@ Example (abridged):
   ]
 }
 ```
+
+`public.weekly_stats(p_family_id, p_week_start, p_now)` returns a bundle, `{ stats, refs, slot_times }`. `stats` is the object above, and it is the only part sent to the model. `refs` maps each ref to a member uuid. `slot_times` maps each slot id to its exact `starts_at` and `ends_at`. The app uses `refs` and `slot_times` to display names and times. `p_now` defaults to `now()`. It is a parameter so tests can fix the time.
 
 The JSON is serialised with keys in a fixed order and arrays in a fixed order (refs, then fact ids, then candidate ids). Identical statistics therefore produce identical bytes, which is what the cache key (section 11) relies on.
 
@@ -179,7 +182,7 @@ Below the summary are 2 or 3 cards, one per opportunity, in the order the model 
 - a gentle label instead of the raw severity: "Worth a look this week" for high, "Something to consider" for medium, and "A small idea" for low;
 - the description;
 - the suggested activity;
-- if there is a slot, a line such as "Tuesday, 5:30 to 6:30pm looks free". The app works out the exact times from the slot id, not from the model's text;
+- if there is a slot, a line such as "Tuesday, 5:30 to 6:30pm looks free". The app works out the exact times from the slot id, not from the model's text. If there's no slot, the card has no time line at all;
 - two buttons, "Yes, this is real" and "Not really". These record the PRD's real-gap metric (section 12, `insight_feedback`).
 
 A small note at the bottom says "Written with AI from your logged activities" or "Based on your logged activities", depending on which path produced the result. The note is plain and doesn't present either one as worse.
@@ -188,7 +191,7 @@ If the week had no logs, the view shows the empty state from section 9 and no ca
 
 ## 5. SQL-first statistics
 
-All of the queries below run in Postgres in one security-definer function, `public.weekly_stats(family_id, week_start)` (section 12). The descriptions are precise enough to implement but aren't written as SQL here. In every query, "week events" means rows in `events` for the family, with `status = 'done'`, that overlap the week window, and "minutes" means the clipped minutes from section 2, rounded down to whole minutes.
+All of the queries below run in Postgres in one security-definer function, `public.weekly_stats(p_family_id, p_week_start, p_now)` (section 12). The descriptions are precise enough to implement but aren't written as SQL here. In every query, "week events" means rows in `events` for the family, with `status = 'done'`, that overlap the week window, and "minutes" means the clipped minutes from section 2, rounded down to whole minutes.
 
 ### 5.1 Per-child minutes by domain
 
@@ -214,19 +217,27 @@ All of the queries below run in Postgres in one security-definer function, `publ
 
 ## 6. Validation of the model's response
 
-A response is accepted only if **all** of the following are true. Otherwise the rule-based result is used (section 8) and the reason is recorded in `insight_runs.error`.
+A response is accepted only if **all** of the following are true. Otherwise the rule-based result is used (section 8) and the reason is recorded in `insight_runs.error`. The checks run in the order listed, and the first one that fails is the reason recorded. The reason code is shown in brackets.
 
-1. `stop_reason` is `end_turn`. A `max_tokens` or `refusal` stop is rejected.
-2. The SDK has parsed the JSON against the schema. A parse failure is rejected.
-3. Every `candidate_ids` entry exists in the input. No candidate appears in two opportunities.
-4. Every candidate with `pinned: true` appears in some opportunity (section 7.2).
-5. Opportunity count: 2 or 3 when there are 2 or more candidates, 1 when there is 1 candidate, and 0 when there are none.
-6. `kind`, `severity`, and `member_refs` match the referenced candidates as described in section 4.1.
-7. `suggested_slot_id` is null or is in a referenced candidate's `slot_options`.
-8. Every `{fact:ID}` token in an opportunity refers to a fact in that opportunity's candidates' `fact_ids`. Tokens in `summary` may refer to any fact. Every `{member:REF}` token refers to a ref in `members`. There are no unknown or badly formed tokens.
-9. **No numbers outside tokens.** After removing tokens and the fixed phrase "one-on-one", the text contains no digits and no number words. The list of number words is: zero through twenty, thirty, forty, fifty, hundred, once, twice, half, double, dozen, single, couple of. ("Couple" on its own is allowed, because of `couple` time.) This is how the rule "no number in the output disagrees with the input" is enforced: the model cannot write a number at all.
-10. **Tone check.** The text contains none of a short list of judging words: fail/failed/failing, neglect, behind, lacking, poor, bad, should have, must, guilt, worst. (Guess: the list is a starting point. The test with 10 parents will show what else stings.)
-11. String lengths are within the limits in section 4.1, with about 20% tolerance (guess) so a slightly long but otherwise good summary isn't thrown away.
+The handler checks the first two:
+
+1. `stop_reason` is `end_turn`. A `max_tokens` or `refusal` stop is rejected (`stop_max_tokens`, `stop_refusal`).
+2. The SDK has parsed the JSON (`parse_failed`).
+
+`validateOutput(stats, output)` checks the rest:
+
+3. The output matches the schema (`schema_invalid`).
+4. Opportunity count: 2 or 3 when there are 2 or more candidates, 1 when there is 1 candidate, and 0 when there are none (`count_wrong`). There is never more than one opportunity per candidate, so nothing is padded.
+5. Every `candidate_ids` entry exists in the input (`candidate_unknown`). No candidate appears in two opportunities (`candidate_duplicate`).
+6. Every candidate with `pinned: true` appears in some opportunity (section 7.2) (`pinned_missing`).
+7. `kind`, `severity`, and `member_refs` match the referenced candidates as described in section 4.1 (`candidate_mismatch`).
+8. `suggested_slot_id` is null or is in a referenced candidate's `slot_options` (`slot_invalid`).
+9. Every token is well formed and refers to a fact or member that exists (`bad_token`). Every `{fact:ID}` token in an opportunity refers to a fact in that opportunity's candidates' `fact_ids` (`fact_out_of_scope`). Tokens in `summary` may refer to any fact.
+10. **No numbers outside tokens** (`number_in_text`). After removing tokens and the fixed phrase "one-on-one", the text contains no digits and no number words. The list of number words is: zero through twenty, thirty, forty, fifty, hundred, once, twice, half, double, dozen, single, couple of. ("Couple" on its own is allowed, because of `couple` time.) This is how the rule "no number in the output disagrees with the input" is enforced: the model cannot write a number at all.
+11. **Tone check** (`tone_word`). The text contains none of a short list of judging words: fail/failed/failing, neglect, behind, lacking, poor, bad, should have, must, guilt, worst. (Guess: the list is a starting point. The test with 10 parents will show what else stings.)
+12. String lengths are within the limits in section 4.1, with about 20% tolerance (guess) so a slightly long but otherwise good summary isn't thrown away (`too_long`).
+
+The handler records its own reason codes for failures that happen before validation: `no_api_key`, `api_timeout`, `api_rate_limited`, and `api_error`.
 
 There is no retry on a validation failure in v1. A second call doubles the cost for the case most likely to fail again, and the rule-based result is always available. Failure rates are logged so this can be reconsidered later.
 
@@ -247,7 +258,7 @@ Thresholds are guesses until tested.
 | Kind | Fires when | Severity | Pinned | Applies to single-child families |
 |---|---|---|---|---|
 | `one_on_one_zero` | A child has 0 one-on-one minutes in the week. | high | yes | **yes** |
-| `one_on_one_imbalance` | Two or more children. A child's one-on-one minutes are under 50% of the sibling with the most, and the difference is at least 30 minutes. | medium | no | **no** |
+| `one_on_one_imbalance` | Two or more children. A child's one-on-one minutes are above 0 (a zero is already covered by `one_on_one_zero`) but under 50% of the sibling with the most, and the difference is at least 30 minutes. | medium | no | **no** |
 | `personal_time_zero` | A parent who logged at least one event this week has 0 personal minutes. | high | yes | yes |
 | `domain_drop` | A child's minutes in a domain are at least 50% below that child's 4-week average for the domain, and the average is at least 30 minutes. | medium | no | yes |
 | `domain_zero` | A child has 0 minutes in a domain, and there is no `domain_drop` for the same child and domain. Only fires if the child has at least 60 logged minutes in total this week, so a week with few logs doesn't produce five of these. | low | no | yes |
@@ -267,7 +278,7 @@ For a family with one child:
 - **Apply:** `one_on_one_zero`, `personal_time_zero`, `domain_drop`, `domain_zero`, `goal_shortfall`, and `load_imbalance` (when there are two parents).
 - **Don't apply:** `one_on_one_imbalance`, which needs a sibling to compare against.
 - The serialiser also leaves out the sibling comparison fact (for example the other child's one-on-one minutes), so the model can't make a comparison that doesn't exist. The system prompt says: "If there is only one child, don't compare children."
-- Single-child families will often have fewer candidates. If only 1 candidate fires, 1 opportunity is shown. The app doesn't add a generic one to reach 2, because PRD goal 3 asks for real gaps, not a fixed count.
+- Single-child families will often have fewer candidates. **Only the gaps that fire are shown. Nothing is added to reach 2.** If 1 candidate fires, 1 card is shown, and if none fire, none are shown. This applies on both paths: the validator rejects model output with more opportunities than there are candidates, and the rule-based path never adds a generic card. PRD goal 3 asks for real gaps, not a fixed count.
 
 ### 7.4 Ranking for the rule-based path
 
@@ -275,15 +286,28 @@ When the model isn't used, opportunities are chosen deterministically: all pinne
 
 ### 7.5 Suggested slots
 
-Free slots are found for the 7 days after the moment the summary is generated:
+Slots come only from the family's own schedule: the time windows parents set in the app, their planned events, and their goals. There are **no built-in default windows**. A suggested time that ignores the family's schedule is worse than no suggestion, so when the family's data can't support a slot, no slot is suggested.
 
-- Default availability windows (guess, based on the persona's day): weekdays 17:30 to 18:30 for child activities, weekdays 20:30 to 21:30 for parent personal time, and weekends 09:00 to 12:00 and 15:00 to 18:00 for both. There is no table for these yet. They are constants in the SQL function, and making them editable is an open question.
-- From each window, remove time covered by any `planned` event attended by the members the slot is for. Keep remaining gaps of at least 30 minutes, take the first 30 to 60 minutes of each, and label it with `day_label` and `part_of_day`.
-- Each candidate gets up to 2 `slot_options` that include its members (and `suggested_parent` where there is one). The rule-based path uses the first option.
+- **Time windows.** Parents set the times that usually work for them in the app. These are stored in a new table, `family_time_windows`:
+  - `weekday`: 1 to 7, Monday to Sunday;
+  - `starts_at` and `ends_at`: local times;
+  - `purpose`: `child_time`, `personal`, or `any`;
+  - `member_id`: optional. If set, the window is for that member only.
+- **Search range.** The 7 local days after the summarised week, from `week_end` to `week_end` + 7 days. Anything before `p_now`, the time the summary is generated, is left out.
+- **Busy time.** Subtract every `planned` event in that range that is attended by any of the slot's members: the candidate's `members`, plus `suggested_parent` when there is one.
+- **Which windows a candidate can use.** Candidates about a child use `child_time` and `any` windows. `personal_time_zero` uses `personal` and `any` windows whose `member_id` is empty or is that parent. `load_imbalance` gets no slot.
+- **Slot length comes from goals.** If an active goal matches the candidate, the length depends on the goal's metric:
+  - for a minutes goal, it is what remains of the target this week (target minus actual), capped at 60 minutes, with a minimum of 15;
+  - for a sessions goal, it is 30 minutes.
+
+  A goal matches if it has the same `child_id` (or no child), and the same `time_type` for a one-on-one or personal candidate or the same `domain_id` for a domain candidate. A `goal_shortfall` candidate uses its own goal. With no matching goal, the length is 30 minutes. (Guess: the 15, 30 and 60 minute figures.)
+- A free gap counts only if it is at least as long as the slot. The slot is the first `length` minutes of the gap. Each candidate gets up to 2 `slot_options`, in time order. The rule-based path uses the first.
+- **No windows, or no gap long enough:** `slot_options` is empty, `suggested_slot_id` is null, and the card shows no time. If the family has no windows at all, the weekly view shows one line inviting parents to add the times that usually work for them.
+- The exact start and end times go to the app in `slot_times` and are never sent to the model.
 
 ## 8. Deterministic fallback
 
-The fallback is a SQL function, `public.weekly_opportunities_rules(family_id, week_start)`. It returns JSON with **exactly the same shape** as the model output in section 4.1, using the same tokens. Choosing, grouping, and wording all happen inside it:
+The fallback is a SQL function, `public.weekly_opportunities_rules(p_family_id, p_week_start, p_now)`. It returns JSON with **exactly the same shape** as the model output in section 4.1, using the same tokens. Choosing, grouping, and wording all happen inside it:
 
 - Selection follows section 7.4.
 - Wording comes from one fixed template per kind. For example, `one_on_one_zero` gives the title "One-on-one time for {member:C2}", the description "{member:C2} had {fact:F4} of one-on-one time this week.", and the activity "Some time with just you and {member:C2}, doing something {member:C2} picks." (`suggested_parent` is used in the activity text when it is known.) The templates pass the same number and tone checks as model output, and a test enforces this.
@@ -314,6 +338,7 @@ Because the fallback lives in SQL, **the app can call it directly** through RPC 
 | Timezone: parent's device in a different timezone from the family (for example while travelling) | Calculations always use `families.timezone`, never the device's. Slot times are shown in the family's timezone, labelled with it when it differs from the device's. | Times labelled with the family timezone when it differs from the device. |
 | Timezone: event crossing the week boundary | Clipped (section 2). | Nothing special. |
 | Daylight saving week | Handled by converting local midnights to UTC instants (section 2). | Nothing special. |
+| Family hasn't set any time windows | No slots are suggested (section 7.5). | Cards without a time line, and one line inviting parents to add the times that usually work for them. |
 | Family default timezone still `UTC` | Onboarding already sends the device's timezone (`src/lib/families.ts`), so this should be rare. If it does happen, weeks are cut at UTC midnight (08:00 in Manila). | The same note in dashboard settings. |
 
 ## 10. Prompt design
@@ -342,7 +367,7 @@ CLAUDE.md requires gaps to be framed as opportunities. The prompt says:
 - "Never suggest anything is wrong with a child's development. You aren't assessing development." (PRD non-goal: clinical assessment.)
 - "For personal time, encourage. Don't prescribe."
 
-One good example and one bad example are included in the prompt, each a single opportunity. The bad one ("Leo was neglected...") is clearly labelled as what not to write. The tone check in section 6 (rule 10) catches the most obvious slips. The test with 10 parents is the real check: the day-8 questions should ask how the summary *felt*.
+One good example and one bad example are included in the prompt, each a single opportunity. The bad one ("Leo was neglected...") is clearly labelled as what not to write. The tone check in section 6 (rule 11) catches the most obvious slips. The test with 10 parents is the real check: the day-8 questions should ask how the summary *felt*.
 
 ### 10.3 Request shape
 
@@ -373,6 +398,8 @@ One good example and one bad example are included in the prompt, each a single o
 
 At `claude-opus-5-5` prices ($4 per million input tokens, $20 per million output tokens), one call costs about $0.012 to $0.016 for input plus $0.02 to $0.03 for output, so **roughly $0.03 to $0.05 per call**. The system prompt is probably below the minimum length for prompt caching, so the estimate assumes no caching. Each run records the API's `usage` (`input_tokens`, `output_tokens`) in `insight_runs`, so the real figure replaces this estimate after the first week.
 
+**None of these numbers has been measured.** They are estimates, accepted for v1, and will be replaced with real figures from `insight_runs` after the first week of use.
+
 Per family per week, with about 1 to 3 calls (one per day the statistics change and a parent opens the view): **about $0.03 to $0.15**. For a first group of 30 families, that is roughly $1 to $5 a week. Whether a cheaper model would hold up for this task is something to decide after measuring against the acceptance tests. It isn't assumed here.
 
 ### 11.2 Rate limits
@@ -388,8 +415,9 @@ Per family per week, with about 1 to 3 calls (one per day the statistics change 
 - **New migration** adding:
   - `insight_runs`: `id`, `family_id`, `week_start`, `source` (`ai`, `rules`, or `empty`), `stats_hash`, `prompt_version`, `model`, `summary` (with tokens), `input_tokens`, `output_tokens`, `error`, `created_by`, `created_at`.
   - Changes to `insights`: add `run_id` (references `insight_runs`), `title`, `description`, `suggested_activity`, `slot_starts_at`, `slot_ends_at`, `member_refs` (jsonb mapping refs to member ids), `candidate_kind`, and `rank`. Keep `message` for backwards compatibility, or drop it, since nothing uses it yet.
+  - `family_time_windows`: `id`, `family_id`, `member_id` (nullable), `weekday` (1 to 7), `starts_at` and `ends_at` (local `time`, with `ends_at` after `starts_at`), `purpose` (`child_time`, `personal`, or `any`). RLS lets family members read the windows and parents write them. This is the only source of suggested slots (section 7.5).
   - `insight_feedback`: `insight_id`, `member_id`, `is_real` (boolean), `created_at`. Unique on (`insight_id`, `member_id`). RLS lets parents in the family insert and update their own row. This answers PRD open question 1.
-  - Functions: `public.weekly_stats(family_id, week_start)`, `public.weekly_opportunities_rules(family_id, week_start)`, and `public.save_weekly_run(...)`. All are `security definer` with `search_path = ''`, check `private.is_parent_of(family_id)` first, and are granted to `authenticated` only. `weekly_stats` is security definer so private events can be counted in the totals without being exposed. `save_weekly_run` is needed because `insights` is read-only for clients under RLS.
+  - Functions: `public.weekly_stats(p_family_id, p_week_start, p_now)`, `public.weekly_opportunities_rules(p_family_id, p_week_start, p_now)`, and `public.save_weekly_run(...)`. All are `security definer` with `search_path = ''`, check `private.is_parent_of(family_id)` first, and are granted to `authenticated` only. `weekly_stats` is security definer so private events can be counted in the totals without being exposed. `save_weekly_run` is needed because `insights` is read-only for clients under RLS.
 - **No service-role key.** The Edge Function creates its Supabase client with the caller's JWT, passed in the `Authorization` header, and the publishable key. It reaches data only through the functions above, which check that the caller is a parent in the family. This follows CLAUDE.md even though the Edge Function is server code.
 - **Anthropic key.** `ANTHROPIC_API_KEY` is set as an Edge Function secret (`supabase secrets set`). It is never placed in the app's `.env`. Anything prefixed `EXPO_PUBLIC_` is bundled into the app and is public.
 - **What leaves the database for Anthropic:** pseudonymous refs, children's ages in whole years, integer minutes and counts, fixed English labels, and slot day names. No names, birthdates, event titles, notes, goal titles, or ids.
@@ -397,27 +425,48 @@ Per family per week, with about 1 to 3 calls (one per day the statistics change 
 
 ## 13. Acceptance criteria
 
-Each criterion can be tested with a fixture week: SQL tests (pgTAP) for the statistics and rules, and Deno tests for validation and the Edge Function, with the Anthropic client stubbed out. Criteria marked "AI path" run against the real API in a separate, manually run suite.
+The acceptance criteria are written as runnable tests. **The tests are the source of truth.** If this section and a test disagree, the test wins, and this section should be fixed. None of the tests pass yet, because none of the code exists. They define the contract the implementation has to meet.
 
-1. **A child with no one-on-one time is named.** Given a week where C2 has 0 one-on-one minutes and C1 has more than 0, the output, on both the rule-based path and the AI path, contains an opportunity with `kind = one_on_one_zero` and `member_refs` containing C2. The rendered text contains C2's display name.
-2. **A parent with no personal time is flagged.** Given a week where a parent who logged at least one event has 0 personal minutes, the output contains an opportunity with `kind = personal_time_zero` and `member_refs` containing that parent.
-3. **No number disagrees with the input.** For every opportunity and the summary, the raw text with tokens removed contains no digits and no number words (section 6, rule 9). Every rendered number equals the `value` of a fact in the statistics object. A stubbed model response containing "4 sessions" in a description is rejected, and the rule-based result is returned instead.
-4. **Facts are scoped.** A stubbed response whose opportunity uses a `{fact:ID}` that is not in its candidates' `fact_ids` is rejected.
-5. **Pinned candidates are always shown.** Given a week where both pinned kinds fire, plus 3 other candidates, the output has at most 3 opportunities and includes both pinned kinds. A stubbed response that leaves out a pinned candidate is rejected.
-6. **Count.** With 0 candidates there are 0 opportunities; with 1 candidate, 1; with 2 or more, 2 or 3.
-7. **No API key.** With `ANTHROPIC_API_KEY` unset, the function returns HTTP 200, `source = 'rules'`, and opportunities that meet criteria 1 to 6.
-8. **Malformed JSON.** When a stub returns invalid JSON, a `max_tokens` stop, or a refusal, the result has `source = 'rules'` and `insight_runs.error` is set to the matching reason code.
-9. **Timeout.** When a stub doesn't respond for 60 seconds, the function returns the rule-based result in under 35 seconds.
-10. **Rate limit.** Given 3 AI runs today for the same family and week with different statistics, the 4th request makes no model call and returns `rate_limited: true` with rule-based opportunities. Repeating a request with unchanged statistics returns the cached run and makes no model call.
-11. **Empty week.** Given a week with 0 done events, no model call is made, `source = 'empty'`, and there are no opportunities.
-12. **Week boundary.** For a family in `Asia/Manila`, an event on Sunday 2026-11-29 from 23:30 to Monday 2026-11-30 00:30 local time contributes 30 minutes to the week starting 2026-11-23 and 30 minutes to the week starting 2026-11-30.
-13. **Timezone.** The same event data for a family in `UTC` and a family in `Asia/Manila` produces different week assignments for an event at 2026-11-22 20:00 UTC: Sunday in UTC, but Monday 04:00 on 2026-11-23 in Manila.
-14. **Single child.** Given a family with one child, no `one_on_one_imbalance` candidate is created, and no fact compares the child with a sibling.
-15. **Private events.** Given a private personal event created by P1, P1's personal minutes include it, P2 can't see its title through any function in this feature, and the statistics object contains no titles.
-16. **What is sent.** The recorded request body sent to Anthropic in a test run contains no member `display_name`, `birthdate`, event `title`, `notes`, goal `title`, or uuid.
-17. **Tone.** Every rule-based template, rendered with fixture data, passes the tone check. A stubbed response containing "neglected" is rejected.
-18. **Determinism.** Running the rule-based path twice on the same data gives byte-identical JSON.
-19. **Feedback.** A parent can record "real" or "not real" once per opportunity and change it later. A parent in another family can't record feedback on it.
+| Suite | File | Runs with | Needs |
+|---|---|---|---|
+| Database: statistics, gap rules, rule-based result, slots, privacy, access, feedback | `supabase/tests/weekly_summary.test.sql` | `supabase test db` (pgTAP) | Supabase CLI and Docker, plus the migration in section 12 |
+| Validator | `supabase/functions/weekly-summary/validate.test.ts` | `deno test --config supabase/functions/weekly-summary/deno.json supabase/functions/weekly-summary/` | Deno, plus `validate.ts` |
+| Edge Function handler, with the model and store stubbed | `supabase/functions/weekly-summary/handler.test.ts` | the same command | `handler.ts` |
+| Rendering tokens | `supabase/functions/weekly-summary/render.test.ts` | the same command | `src/lib/renderTokens.ts`, with no React Native imports |
+| Live AI path, opt-in and billed | `supabase/functions/weekly-summary/live.test.ts` | `RUN_LIVE_AI=1 ANTHROPIC_API_KEY=… deno test --allow-env --allow-net --config …/deno.json …/live.test.ts` | A real API key. Skipped otherwise. |
+
+Shared fixtures for the Deno suites are in `supabase/functions/weekly-summary/test_fixtures.ts`. The database fixtures are at the top of the pgTAP file. Two families are used:
+
+- **Family A**, in Manila: two parents and two children. One child has no one-on-one time, one parent logged but has no personal time, and the other parent has a private event. The family has time windows, a planned event, and a one-on-one goal.
+- **Family B**, in UTC: one parent and one child, with no time windows.
+
+Where each criterion is tested:
+
+| # | Criterion | Tests |
+|---|---|---|
+| 1 | A child with no one-on-one time is named | pgTAP `AC1:` (statistics, candidate, rule-based result). render `AC1:` (the rendered card contains the child's name). live (real model) |
+| 2 | A parent with zero personal time is flagged | pgTAP `AC2:`. live |
+| 3 | No number in the output disagrees with the input | validate `AC3:` (digits and number words rejected). handler `AC3:` (falls back to rules). render `AC3:` (each rendered number is exactly the fact). pgTAP `AC3:` (rule-based text has no numbers) |
+| 4 | Facts are scoped to their candidates | validate `AC4:` |
+| 5 | Pinned gaps are always shown, and same-kind gaps can be grouped | validate `AC5:`. handler `AC5:`. pgTAP `AC5:` |
+| 6 | 0, 1, or 2–3 opportunities, never padded | validate `AC6:` and `single child:`. pgTAP `AC6:` and `single child:` |
+| 7 | No API key: rules, HTTP 200 | handler `AC7:` |
+| 8 | Malformed JSON, `max_tokens` or refusal: rules, with a reason recorded | handler `AC8:` |
+| 9 | Timeout: rules, quickly; the production timeout is 30 seconds | handler `AC9:` |
+| 10 | Rate limit and cache | handler `AC10:` and the cache-key test |
+| 11 | Empty week | pgTAP `AC11:`. handler `AC11:` |
+| 12 | Week boundary in Manila | pgTAP `AC12:` |
+| 13 | The same instant falls in different weeks in UTC and Manila | pgTAP `AC13:` |
+| 14 | Single child: no sibling comparison | pgTAP `AC14:` |
+| 15 | Private events count but stay private | pgTAP `AC15:` |
+| 16 | Nothing identifying is sent to Anthropic | pgTAP `AC16:` (statistics object). handler `AC16:` (request body) |
+| 17 | Tone | validate `AC17:`. pgTAP `AC17:` |
+| 18 | Determinism | pgTAP `AC18:` |
+| 19 | Feedback: one answer per parent, can be changed, own family only | pgTAP `AC19:` |
+| – | Slots come only from the family's windows, planned events and goals | pgTAP `slots:` |
+| – | Only parents in the family can read the statistics and rule-based result | pgTAP access tests |
+
+The Deno tests stub the model, so they cost nothing and use no network. The live test sends the fixture statistics, which contain no personal data, to the real API. It costs roughly one call (an estimate, not measured).
 
 ## 14. Architecture
 
@@ -475,21 +524,35 @@ The rule-based path never leaves Postgres. The AI path adds one call to Anthropi
 
 ### Files to create
 
+Already written (tests and fixtures, section 13):
+
 | File | Purpose |
 |---|---|
-| `supabase/migrations/<timestamp>_weekly_summary.sql` | `insight_runs`, `insight_feedback`, the new `insights` columns, RLS policies, and the functions `weekly_stats`, `weekly_opportunities_rules`, and `save_weekly_run`. |
-| `supabase/tests/weekly_summary.test.sql` | pgTAP tests for the statistics, rules, week boundaries, timezones, single-child families, and private events (acceptance criteria 1, 2, 6, and 11 to 15 on the rule-based path, plus 18). |
-| `supabase/functions/weekly-summary/index.ts` | HTTP handler: authentication, week resolution, cache and rate limit, choosing between AI and rules, and saving. |
+| `supabase/tests/weekly_summary.test.sql` | pgTAP acceptance tests for the database. |
+| `supabase/functions/weekly-summary/deno.json` | Deno import map: `@anthropic-ai/sdk`, `zod`, and `@std/assert`. `@anthropic-ai/sdk` is pinned to `^1.14.0`. That version has the `RateLimitError` constructor and `beta.messages.parse` that the tests rely on. Pin `zod` when implementing, to a version `zodOutputFormat` supports. |
+| `supabase/functions/weekly-summary/test_fixtures.ts` | Shared fixtures for the Deno tests. |
+| `supabase/functions/weekly-summary/validate.test.ts` | Validator tests. |
+| `supabase/functions/weekly-summary/handler.test.ts` | Handler tests, with the model and store stubbed. |
+| `supabase/functions/weekly-summary/render.test.ts` | Tests for rendering tokens. |
+| `supabase/functions/weekly-summary/live.test.ts` | Opt-in test against the real API. |
+
+Still to create:
+
+| File | Purpose |
+|---|---|
+| `supabase/migrations/<timestamp>_weekly_summary.sql` | `family_time_windows`, `insight_runs`, `insight_feedback`, the new `insights` columns, RLS policies, and the functions `weekly_stats`, `weekly_opportunities_rules`, and `save_weekly_run`. |
+| `supabase/functions/weekly-summary/handler.ts` | `createHandler(deps)`, plus `MODEL_ID` and `MODEL_TIMEOUT_MS`. Handles authentication, the cache and rate limit, choosing between AI and rules, and saving. Its dependencies are passed in, so it can be tested. |
+| `supabase/functions/weekly-summary/index.ts` | Connects the real dependencies (the Anthropic client, and a Supabase client using the caller's JWT) and calls `Deno.serve`. |
 | `supabase/functions/weekly-summary/prompt.ts` | System prompt (versioned) and statistics serialisation. |
 | `supabase/functions/weekly-summary/schema.ts` | Zod schema for the output, used for structured outputs and parsing. |
-| `supabase/functions/weekly-summary/validate.ts` | The checks in section 6, with reason codes. |
-| `supabase/functions/weekly-summary/validate.test.ts` | Deno tests with a stubbed Anthropic client (acceptance criteria 3 to 10, 16, and 17). |
+| `supabase/functions/weekly-summary/validate.ts` | `validateOutput(stats, output)`: the checks in section 6, with reason codes. |
 | `src/lib/weeklySummary.ts` | App-side call to the Edge Function, falling back to the rules RPC. |
-| `src/lib/renderTokens.ts` | Replaces `{member:…}` and `{fact:…}` tokens with names and formatted values. Shared by both paths. |
-| `src/app/week.tsx` | Weekly view: summary, opportunity cards, feedback buttons, and empty state. |
+| `src/lib/renderTokens.ts` | `formatFact` and `renderText`, which replace tokens with names and formatted values. Shared by both paths. No React Native imports. |
+| `src/app/week.tsx` | Weekly view: summary, opportunity cards, feedback buttons, empty state, and the invitation to add time windows. |
 | `src/components/OpportunityCard.tsx` | One opportunity card. |
+| A screen for time windows, not yet named | Where parents enter the times that usually work for them (open question 5). |
 
-The Edge Function needs `@anthropic-ai/sdk` and `zod` imported through `npm:` specifiers in Deno. These are not added to the app's `package.json`.
+The Edge Function imports `@anthropic-ai/sdk` and `zod` through its own `deno.json`. They are not added to the app's `package.json`. The app's `tsconfig.json` excludes `supabase/functions`, so the app's type check doesn't try to compile Deno code.
 
 ## 15. Open questions
 
@@ -497,7 +560,7 @@ The Edge Function needs `@anthropic-ai/sdk` and `zod` imported through `npm:` sp
 2. Should parents be able to see the current, partial week ("so far this week")? If so, the zero-based rules need a different threshold midweek.
 3. Recurring events: does logging ever create recurring rows that need expanding? If the logging flow only creates one-off `done` events, this can stay out of scope.
 4. Private events: is counting them in the creator's totals acceptable, given that the other parent can then see, for example, that personal time was logged? Or should private minutes count only in the creator's own view?
-5. Should the default availability windows for slots be editable by the family in v1? The persona's schedule suggests the defaults, but other families' days will differ.
+5. Resolved: slots come only from the family's own time windows, planned events and goals. There are no defaults (section 7.5). Still open: what the screen for entering time windows looks like, and whether onboarding should ask for them.
 6. Month goals: pro-rate them as in section 5.3, or leave them out of v1?
 7. Should the "real / not real" feedback be compared between the AI path and the rule-based path? Storing `source` makes this possible, and it is the most direct evidence of whether the model improves on the rules.
 8. A retry on validation failure: worth the extra cost later, once failure rates are known?
