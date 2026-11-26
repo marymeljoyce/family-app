@@ -18,24 +18,30 @@ The hardest problem wasn't the AI feature. It was getting an Android build to wo
 
 On 23 November, `npx expo run:android` failed while linking `react-native-screens`' native library for the x86_64 emulator. The log was a wall of `ld.lld: error: undefined symbol: std::__ndk1::…` lines: `operator new`, `__cxa_guard_acquire`, `std::__ndk1::mutex::lock()`. That's the C++ standard library itself going missing. It ended with `Execution failed for task ':react-native-screens:buildCMakeDebug[x86_64]'`, built with NDK 27.1.12297006 on Windows. Everything about that error points at the toolchain: the NDK, CMake, the libc++ setup.
 
-I moved to EAS cloud builds to get away from my local toolchain. EAS's build history for the project shows 11 Android development builds between 23 November 16:13 and 24 November 13:47 UTC. The first 10 failed, all with the same message: "Unknown error. See logs of the Install dependencies build phase." The git history shows what I tried in between:
+I moved to EAS cloud builds. EAS's build history for the project records 11 Android development builds between 23 November 16:13 and 24 November 13:47 UTC. The first 10 failed, all with the same message: "Unknown error. See logs of the Install dependencies build phase." The 11th succeeded, on commit `fe793a7`. Matching the builds to the git history:
 
-- adding the EAS configuration;
-- "Regenerate lockfile for clean CI install";
-- "Rebuild lockfile so npm ci can run", followed by three more failed builds;
-- "Sync lockfile and ignore build logs", followed by two more.
+- **4 failed builds** on `36b8f9b`, the commit that added Expo Router, auth and onboarding, before any attempted fix;
+- "Regenerate lockfile for clean CI install" and "Add EAS configuration", then **1 failed build**;
+- "Rebuild lockfile so npm ci can run", then **3 failed builds**;
+- "Sync lockfile and ignore build logs", then **2 failed builds**;
+- "Add missing native dependencies" (`fe793a7`), then **the 11th build, which succeeded**.
 
 I was treating the lockfile as the problem and regenerating it, again and again.
 
-The real cause was in `package.json`. The app depended on native packages it never declared: `react-native-gesture-handler`, `react-native-reanimated`, `react-native-worklets` and `@react-native/metro-config`. On my machine they were sitting in `node_modules`, so imports resolved and nothing complained. A clean install on EAS, working only from `package.json` and the lockfile, couldn't produce the tree the project needed. Declaring those four dependencies added 14 packages to the lockfile (the four plus 10 they pull in). The very next EAS build, on commit `fe793a7`, succeeded.
+What the commit that fixed it shows: 4 packages were missing from `package.json`: `react-native-gesture-handler`, `react-native-reanimated`, `react-native-worklets` and `@react-native/metro-config`. Declaring them added 14 entries to the lockfile: the 4 packages plus 10 they depend on. The next EAS build succeeded.
 
-What made it hard was that neither error message named the cause. The local error talked about a C++ linker, and the cloud error said "Unknown error". Both were symptoms of the same thing: my local environment didn't match what the project declared.
+The rest of this section is inference, not evidence. Claude and I worked it out together while writing this; nothing in the logs or the history proves it:
+
+- **Why nothing failed locally.** The 4 packages were probably already in my local `node_modules`, so imports resolved on my machine. A clean install on EAS, working only from `package.json` and the lockfile, couldn't reproduce that.
+- **The local NDK error.** It may have come from the same mismatch between what was installed and what was declared. I have no log of a local build after `fe793a7`, so I can't show that declaring the packages fixed it.
+
+What made the problem hard was that neither error message named a cause. The local error talked about a C++ linker, and the cloud error said "Unknown error".
 
 ## What I'd do differently
 
 - **Reproduce a clean install before anything else.** Deleting `node_modules` and running `npm ci` locally would have shown the problem in minutes, instead of across ten cloud builds over roughly 21 hours. The CI workflow now does exactly that on every push. I'd set it up on the first day, not the last.
 - **Run the validation test before building.** My own problem validation says the riskiest assumption is whether tired parents will log at all, and that the cheapest honest test needs no app. I built the app first anyway. The engineering is better for having a spec, but the most important question is still unanswered.
-- **Make the database testable from the start.** `schema.sql` sits outside `supabase/migrations/`, and there's no `supabase/config.toml`, so the pgTAP suites can't run with `supabase test db` as the repo stands. I'd structure the schema as migrations from the first commit, and run the database tests locally as early as the application tests.
+- **Make the database testable from the start.** The base tables began as a separate `schema.sql` outside `supabase/migrations/`, with no `supabase/config.toml`. So the pgTAP suites I'd written couldn't run with `supabase test db` until I turned the schema into the first migration, late in the project. I'd structure the schema as migrations from the first commit, and run the database tests as early as the application tests.
 - **Measure cost instead of estimating it.** The per-call cost in the spec ($0.03–0.05) is still an estimate. Token counts are logged per run, but I haven't yet run enough real summaries to replace the guess.
 
 ## What I learned about AI-assisted development

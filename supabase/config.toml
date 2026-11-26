@@ -1,0 +1,14 @@
+# Supabase CLI configuration for local development and CI.
+# Only the settings this project relies on are listed; everything else uses
+# the CLI's defaults. Migrations in supabase/migrations/ apply in filename
+# order, starting with 20261122000000_base_schema.sql.
+
+project_id = "family-app"
+
+[db.seed]
+# Domain seed data lives in a migration, so there is no separate seed file.
+enabled = false
+
+[functions.weekly-summary]
+# Callers must send a valid user JWT; the function uses it for every query.
+verify_jwt = true

@@ -18,7 +18,9 @@ Rules:
 
 \- Tone is non-judgmental: gaps are "opportunities".
 
-\- The schema is in schema.sql (base tables) plus supabase/migrations/ (applied in order on top: RLS, constraints, seed data).
+\- The schema is entirely in supabase/migrations/, applied in filename order: 20261122000000_base_schema.sql (base tables) first, then RLS, constraints and seed data, then feature migrations. Change the schema by adding a new migration, not by editing an applied one.
+
+\- Database tests are pgTAP files in supabase/tests/ (run with `supabase test db`); CI runs them along with the Deno tests.
 
 
 

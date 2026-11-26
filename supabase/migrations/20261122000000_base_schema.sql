@@ -1,3 +1,6 @@
+-- Base tables. The first migration: everything else in supabase/migrations/
+-- applies on top of this, in filename order. (Formerly schema.sql.)
+
 -- Families and members
 create table families (
   id uuid primary key default gen_random_uuid(),

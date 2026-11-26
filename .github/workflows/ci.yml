@@ -43,3 +43,21 @@ jobs:
 
       - name: expo-doctor
         run: npx expo-doctor
+
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      # Starts only Postgres (Docker) and applies supabase/migrations/ in order.
+      - name: Start database
+        run: supabase db start
+
+      # Runs the pgTAP files in supabase/tests/.
+      - name: pgTAP tests
+        run: supabase test db

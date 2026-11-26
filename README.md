@@ -41,8 +41,8 @@ It's a solo portfolio project, built with React Native (Expo), Supabase (Postgre
 ```
 src/app/                  screens (Expo Router)
 src/lib/                  data access, token rendering, logging form logic
-schema.sql                base tables
-supabase/migrations/      RLS, constraints and seed data, the weekly summary, activity logging
+supabase/migrations/      the whole schema, in order: base tables, RLS and constraints, weekly summary, activity logging
+supabase/config.toml      Supabase CLI settings for local development and CI
 supabase/functions/       weekly-summary Edge Function and its tests
 supabase/tests/           pgTAP database tests
 docs/                     problem validation, PRD, spec, reflection, demo script
@@ -72,20 +72,29 @@ The model's job is narrow: **choose which of the pre-computed gaps matter most t
 
 **1. Supabase**
 
-For a hosted project, open the SQL editor and run these files in order:
+The whole schema is in `supabase/migrations/`, applied in filename order. The base tables come first, in `20261122000000_base_schema.sql`.
 
-1. `schema.sql`
-2. `supabase/migrations/20261123000000_rls_constraints_seed.sql`
-3. `supabase/migrations/20261127000000_weekly_summary.sql`
-4. `supabase/migrations/20261128000000_log_activity.sql`
-
-Then deploy the Edge Function:
+For a **hosted project**:
 
 ```sh
 npx supabase login
 npx supabase link --project-ref <your-project-ref>
+npx supabase db push                               # applies every migration in order
 npx supabase secrets set ANTHROPIC_API_KEY=<key>   # optional
 npx supabase functions deploy weekly-summary
+```
+
+If your project already has some of these tables, because you ran the SQL files by hand before they were all migrations, mark those migrations as applied first. Otherwise `db push` will try to create the tables again:
+
+```sh
+npx supabase migration repair --status applied 20261122000000   # and each other migration already run
+```
+
+For a **local database** (needs Docker):
+
+```sh
+npx supabase start      # applies the migrations; prints the local URL and publishable key
+npx supabase test db    # runs the pgTAP tests in supabase/tests/
 ```
 
 **2. Environment**
@@ -111,23 +120,26 @@ The first `expo run:android` compiles the native modules and takes a while. Afte
 |---|---|---|---|
 | Validator, Edge Function, token rendering, logging form | Deno tests (67) | Every validation rule and reason code; fallback on no key, timeout, 429, malformed JSON and refusal; rate limits and cache; the request body containing nothing identifying; number formatting; form validation | Yes |
 | Live AI path | Deno test, opt-in | The real model names the pinned gaps and passes validation. Costs one API call. | No: `RUN_LIVE_AI=1` |
-| Database | pgTAP (`supabase/tests/`) | Statistics, gap rules, week boundaries and timezones, single-child families, slots, private events, access between families, feedback, activity logging | Not yet (see below) |
+| Database | pgTAP (`supabase/tests/`) | Statistics, gap rules, week boundaries and timezones, single-child families, slots, private events, access between families, feedback, activity logging | Yes |
 | App type-check | `tsc` | Whole app | Yes |
 | Project health | `expo-doctor` | Dependency versions and config | Yes |
 
 ```sh
 npm run typecheck
 deno test --config supabase/functions/weekly-summary/deno.json supabase/functions/weekly-summary/ src/lib/
+npx supabase start && npx supabase test db   # needs Docker
 ```
 
-The acceptance criteria were written as tests before the implementation; the spec's section 13 maps each criterion to its tests. CI (`.github/workflows/ci.yml`) runs `npm ci`, both type-checks, the Deno tests and `expo-doctor` on every push and pull request.
+The acceptance criteria were written as tests before the implementation; the spec's section 13 maps each criterion to its tests. CI (`.github/workflows/ci.yml`) runs two jobs on every push and pull request:
+
+- **checks:** `npm ci`, both type-checks, the Deno tests and `expo-doctor`;
+- **database:** starts Postgres with the Supabase CLI, applies every migration from scratch, and runs the pgTAP suites.
 
 ## What's unfinished
 
 Being honest about the gaps:
 
 - **The core assumption is untested.** The riskiest question, whether tired parents will log at all, is meant to be answered by a one-week test with 10 parents (`docs/problem-validation.md`). That test hasn't been run. The app was built ahead of it.
-- **The pgTAP suites have never run on real Supabase.** The SQL was smoke-tested in PGlite (Postgres compiled to WebAssembly) against the same fixtures. To run pgTAP with `supabase test db`, the repo first needs `supabase/config.toml` (from `supabase init`), and `schema.sql` needs to become the first migration. Until then the CLI would apply the migrations without the base tables they alter.
 - **No co-parent invite.** A second parent can't join a family yet, so the shared-record and partner-load features only work with fixture data.
 - **Logged activities can't be edited or deleted** in the app, and there's no list of past activities.
 - **Recurring events aren't expanded**, and only the last completed week can be summarised.

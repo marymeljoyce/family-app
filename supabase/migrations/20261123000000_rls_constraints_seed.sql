@@ -1,5 +1,5 @@
 -- Row Level Security, integrity constraints, indexes, and domain seed data.
--- Applies on top of schema.sql.
+-- Applies on top of 20261122000000_base_schema.sql.
 --
 -- Access model: a signed-in user can see and edit data for families they
 -- belong to (members.user_id = auth.uid()). Children have no accounts.
