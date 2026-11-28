@@ -33,7 +33,7 @@ What the commit that fixed it shows: 4 packages were missing from `package.json`
 The rest of this section is inference, not evidence. Claude and I worked it out together while writing this; nothing in the logs or the history proves it:
 
 - **Why nothing failed locally.** The 4 packages were probably already in my local `node_modules`, so imports resolved on my machine. A clean install on EAS, working only from `package.json` and the lockfile, couldn't reproduce that.
-- **The local NDK error.** It may have come from the same mismatch between what was installed and what was declared. I have no log of a local build after `fe793a7`, so I can't show that declaring the packages fixed it.
+- **The local NDK error.** I first guessed it came from the same mismatch between what was installed and what was declared. Later evidence makes that unlikely. On 28 November, a local Gradle build (`:app:assembleDebug` for x86_64) failed the same way, both on the current dependencies and on the exact versions from after `fe793a7`. It was the same 84 `ld.lld` undefined-symbol errors, in `react-native-screens` and `react-native-worklets`. The failing link command doesn't include the C++ runtime at all. So declaring the packages fixed the cloud builds, but not the local one. What's left is an untested hypothesis: my Android SDK and Gradle cache sit under a home folder whose name contains spaces (`C:\Users\Mary Mel Balazo\`), a known source of broken native builds on Windows.
 
 What made the problem hard was that neither error message named a cause. The local error talked about a C++ linker, and the cloud error said "Unknown error".
 

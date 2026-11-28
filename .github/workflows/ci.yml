@@ -44,6 +44,10 @@ jobs:
       - name: expo-doctor
         run: npx expo-doctor
 
+      # The same build Vercel runs (vercel.json). Fails the job if the export errors.
+      - name: Web build
+        run: npm run build:web
+
   database:
     runs-on: ubuntu-latest
     timeout-minutes: 20

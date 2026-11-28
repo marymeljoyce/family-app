@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { LargeSecureStore } from './largeSecureStore';
 
@@ -16,21 +16,30 @@ if (!supabaseUrl || !supabasePublishableKey) {
   );
 }
 
+const isWeb = Platform.OS === 'web';
+
 export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
   auth: {
+    // Encrypted SecureStore + AsyncStorage on Android and iOS; localStorage on
+    // web (largeSecureStore.web.ts). Either way the session survives restarts.
     storage: new LargeSecureStore(),
     autoRefreshToken: true,
     persistSession: true,
-    detectSessionInUrl: false,
+    // On web, an email confirmation link opens the app with the session in the
+    // URL; let supabase-js pick it up. Native apps don't receive links that way.
+    detectSessionInUrl: isWeb,
   },
 });
 
-// Only refresh the session while the app is in the foreground. On mobile the
-// timer-based refresh can't run reliably in the background.
-AppState.addEventListener('change', (state) => {
-  if (state === 'active') {
-    supabase.auth.startAutoRefresh();
-  } else {
-    supabase.auth.stopAutoRefresh();
-  }
-});
+// On Android and iOS, only refresh the session while the app is in the
+// foreground: the timer can't run reliably in the background. In a browser,
+// supabase-js manages this itself using the page's visibility.
+if (!isWeb) {
+  AppState.addEventListener('change', (state) => {
+    if (state === 'active') {
+      supabase.auth.startAutoRefresh();
+    } else {
+      supabase.auth.stopAutoRefresh();
+    }
+  });
+}

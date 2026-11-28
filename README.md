@@ -163,5 +163,7 @@ Being honest about the gaps:
 - **Logged activities can't be edited or deleted** in the app, and there's no list of past activities.
 - **Recurring events aren't expanded**, and only the last completed week can be summarised.
 - **CI doesn't check route names.** Expo's generated route types are gitignored, so in CI the type-check accepts any route string.
+- **The local Android build fails on the development machine (Windows).** `./gradlew :app:assembleDebug` stops linking `react-native-screens` and `react-native-worklets` for x86_64, with undefined libc++ symbols: the link command doesn't include the C++ runtime. It fails identically with the current and the previous Expo versions, so no recent change caused it. EAS cloud builds (Linux) succeed. My untested guess is that it's caused by the Android SDK and Gradle cache living under a Windows user folder with spaces in its name.
+- **On web,** the session is kept in `localStorage`, not encrypted the way it is on Android. Inviting a partner copies the message to the clipboard, because desktop browsers have no share sheet. The web build hasn't been tested signed in, past the sign-in screen.
 - **No iOS build** has been attempted.
 - **The time-windows and logging screens use typed date and time fields** rather than native pickers.
