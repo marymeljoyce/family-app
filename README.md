@@ -117,6 +117,22 @@ npx expo run:android
 
 The first `expo run:android` compiles the native modules and takes a while. After that, `npm start` and the dev client are enough for JavaScript changes.
 
+**4. Web (optional)**
+
+```sh
+npm run build:web     # static single-page app in dist/
+npx serve -s dist     # try it locally
+```
+
+`vercel.json` deploys `dist/` as a static site: `npm ci`, then `npm run build:web`, with every path rewritten to `index.html`. Set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in the Vercel project's environment variables. They're inlined at build time.
+
+Web differs from Android in two ways:
+
+- **Session storage.** On Android the Supabase session is encrypted, with the key in the Keystore. Browsers have no equivalent, so `src/lib/largeSecureStore.web.ts` keeps it in `localStorage`, like most web apps. The protection on web is the Content-Security-Policy in `vercel.json`, which allows only the site's own scripts and Supabase connections.
+- **Sharing an invite.** Most desktop browsers have no share sheet, so the invite message is copied to the clipboard instead.
+
+Metro picks the `.web.ts` file only for web builds, so Android is unchanged.
+
 ## Testing
 
 | Layer | Tool | What it covers | Runs in CI |

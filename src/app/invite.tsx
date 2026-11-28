@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 
 import { Button, colors, ErrorText, Field, Notice, Screen, Title } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
@@ -42,10 +42,21 @@ export default function Invite() {
 
   async function share(to: string) {
     if (!family) return;
+    const message = inviteMessage(family.name, myName, to);
     try {
-      await Share.share({ message: inviteMessage(family.name, myName, to) });
+      await Share.share({ message });
+      return;
     } catch {
-      // The share sheet was dismissed or isn't available; the invite still exists.
+      // Dismissed, or no share sheet. On native the invite still exists and can
+      // be shared again; on web (most desktop browsers have no share sheet)
+      // fall back to the clipboard, then to showing the message.
+    }
+    if (Platform.OS !== 'web') return;
+    try {
+      await navigator.clipboard.writeText(message);
+      setNotice('Copied the invite message. Paste it into a message or email to your partner.');
+    } catch {
+      setNotice(`Copy this message and send it to your partner:\n\n${message}`);
     }
   }
 
