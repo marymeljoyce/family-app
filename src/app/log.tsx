@@ -15,6 +15,7 @@ import {
   Title,
 } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
+import { errorMessage } from '@/lib/errors';
 import { familyMembers, familyTimezone, logActivity } from '@/lib/logActivity';
 import {
   DOMAINS,
@@ -65,7 +66,8 @@ export default function LogActivity() {
       setDate(localDate(new Date(), tz));
       if (id) setAttendees([id]);
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : "We couldn't load your family just now.");
+      console.error('[log] loading family details failed:', e);
+      setLoadError(errorMessage(e, "We couldn't load your family just now."));
     }
   }, [family]);
 

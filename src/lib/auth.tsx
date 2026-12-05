@@ -1,4 +1,4 @@
-import type { Session } from '@supabase/supabase-js';
+import { isAuthApiError, isAuthSessionMissingError, type Session } from '@supabase/supabase-js';
 import {
   createContext,
   useCallback,
@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import { errorMessage, isRejectedTokenError } from './errors';
 import { supabase } from './supabase';
 
 export type Family = { id: string; name: string };
@@ -25,13 +26,26 @@ type AuthContextValue = {
   family: Family | null;
   /** True until we know both the session and (if signed in) the family. */
   loading: boolean;
-  /** Set when the family lookup failed (e.g. offline). */
+  /** Set only when the family lookup request really failed (e.g. offline). */
   error: string | null;
   /** Re-fetch the family, e.g. after onboarding finishes. */
   refreshFamily: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+/**
+ * After the database rejected our access token, ask the auth server whether
+ * the stored session is still valid. Returns false when it definitely isn't
+ * (user deleted, session revoked, token unusable). Network failures return
+ * true, so the user gets a retryable error instead of being signed out.
+ */
+async function sessionStillValid(): Promise<boolean> {
+  const { error } = await supabase.auth.getUser();
+  if (!error) return true;
+  console.error('[auth] stored session was rejected by the auth server:', error);
+  return !(isAuthApiError(error) || isAuthSessionMissingError(error));
+}
 
 async function fetchFamily(userId: string): Promise<Family | null> {
   const { data, error } = await supabase
@@ -40,6 +54,7 @@ async function fetchFamily(userId: string): Promise<Family | null> {
     .eq('user_id', userId)
     .limit(1)
     .maybeSingle();
+  // supabase-js returns this as a plain object, not an Error instance.
   if (error) throw error;
   const family = (data as { families: Family | null } | null)?.families;
   return family ?? null;
@@ -51,10 +66,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [familyState, setFamilyState] = useState<FamilyState>({ status: 'idle' });
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setSessionLoaded(true);
-    });
+    supabase.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (error) console.error('[auth] could not restore the session:', error);
+        setSession(data.session);
+      })
+      .catch((e) => {
+        // Treat an unreadable session as signed out, so the user can sign in.
+        console.error('[auth] could not restore the session:', e);
+        setSession(null);
+      })
+      .finally(() => setSessionLoaded(true));
     // Don't call other Supabase methods inside this callback: supabase-js can
     // deadlock. The family lookup runs in a separate effect below instead.
     const { data } = supabase.auth.onAuthStateChange((_event, next) => {
@@ -71,8 +94,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const family = await fetchFamily(uid);
       setFamilyState({ status: 'ready', userId: uid, family });
     } catch (e) {
-      const message = e instanceof Error ? e.message : 'Something went wrong.';
-      setFamilyState({ status: 'error', userId: uid, message });
+      console.error('[auth] family lookup failed:', e);
+      // A stale or revoked session left in storage isn't a failed request: the
+      // user just isn't signed in. Clear it locally; onAuthStateChange then
+      // sets the session to null and the router shows sign-in.
+      if (isRejectedTokenError(e) && !(await sessionStillValid())) {
+        await supabase.auth.signOut({ scope: 'local' });
+        return;
+      }
+      setFamilyState({ status: 'error', userId: uid, message: errorMessage(e) });
     }
   }, []);
 
