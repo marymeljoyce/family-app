@@ -47,3 +47,5 @@ eas-log.txt
 
 # Supabase CLI local state (linked project, version cache)
 supabase/.temp/
+
+.vercel

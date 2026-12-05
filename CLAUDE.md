@@ -20,6 +20,8 @@ Rules:
 
 \- The schema is entirely in supabase/migrations/, applied in filename order: 20261122000000_base_schema.sql (base tables) first, then RLS, constraints and seed data, then feature migrations. Change the schema by adding a new migration, not by editing an applied one.
 
+\- New tables need explicit GRANTs to `authenticated` (matching their RLS policies) in the migration that creates them: the hosted project doesn't grant public tables by default, though the local CLI stack does.
+
 \- Database tests are pgTAP files in supabase/tests/ (run with `supabase test db`); CI runs them along with the Deno tests.
 
 
