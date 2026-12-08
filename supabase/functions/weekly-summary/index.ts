@@ -28,11 +28,22 @@ const anthropic = apiKey
   ? new Anthropic({ apiKey, maxRetries: 1, timeout: MODEL_TIMEOUT_MS })
   : null;
 
-// PostgREST error codes from the database functions -> HTTP status.
-function storeError(error: { code?: string; message: string }): StoreError {
-  if (error.code === "42501") return new StoreError("Only parents in this family can see its summary.", 403);
-  if (error.code === "22023") return new StoreError(error.message, 400);
-  return new StoreError("We couldn't reach your family's data just now.", 502);
+type DbError = { code?: string; message: string; details?: string | null; hint?: string | null };
+
+// PostgREST error codes from the database functions -> HTTP status. The full
+// error goes to the function logs; op, code and message go back to the app so
+// it can log them to the browser console (details/hint can hold row values).
+function storeError(op: string, error: DbError): StoreError {
+  console.error(`[weekly-summary] ${op} failed`, {
+    code: error.code,
+    message: error.message,
+    details: error.details,
+    hint: error.hint,
+  });
+  const detail = { op, code: error.code, message: error.message };
+  if (error.code === "42501") return new StoreError("Only parents in this family can see its summary.", 403, detail);
+  if (error.code === "22023") return new StoreError(error.message, 400, detail);
+  return new StoreError("We couldn't reach your family's data just now.", 502, detail);
 }
 
 function supabaseStore(jwt: string): Store {
@@ -44,7 +55,7 @@ function supabaseStore(jwt: string): Store {
   return {
     async weeklyStats(familyId, weekStart) {
       const { data, error } = await db.rpc("weekly_stats", { p_family_id: familyId, p_week_start: weekStart });
-      if (error) throw storeError(error);
+      if (error) throw storeError("rpc weekly_stats", error);
       return data as StatsBundle;
     },
     async weeklyRules(familyId, weekStart) {
@@ -52,7 +63,7 @@ function supabaseStore(jwt: string): Store {
         p_family_id: familyId,
         p_week_start: weekStart,
       });
-      if (error) throw storeError(error);
+      if (error) throw storeError("rpc weekly_opportunities_rules", error);
       return data;
     },
     async findCachedRun({ familyId, weekStart, statsHash, promptVersion }) {
@@ -68,14 +79,14 @@ function supabaseStore(jwt: string): Store {
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
-      if (error) throw storeError(error);
+      if (error) throw storeError("select insight_runs (cache lookup)", error);
       if (!data) return null;
       const { data: rows, error: insightsError } = await db
         .from("insights")
         .select("id")
         .eq("run_id", data.id)
         .order("rank", { ascending: true });
-      if (insightsError) throw storeError(insightsError);
+      if (insightsError) throw storeError("select insights (cached run)", insightsError);
       const run: CachedRun = {
         run_id: data.id,
         source: data.source,
@@ -90,12 +101,12 @@ function supabaseStore(jwt: string): Store {
         p_family_id: familyId,
         p_week_start: weekStart,
       });
-      if (error) throw storeError(error);
+      if (error) throw storeError("rpc weekly_ai_call_stats", error);
       return data;
     },
     async saveRun(run: RunRecord) {
       const { data, error } = await db.rpc("save_weekly_run", { p_run: run });
-      if (error) throw storeError(error);
+      if (error) throw storeError("rpc save_weekly_run", error);
       return data;
     },
   };

@@ -45,6 +45,7 @@ export default function Week() {
       setWindowsSet(w);
       setAnswers({});
     } catch (e) {
+      console.error('[week] loading the dashboard failed:', e);
       setError(e instanceof Error ? e.message : "We couldn't load this week's summary just now.");
     } finally {
       setLoading(false);

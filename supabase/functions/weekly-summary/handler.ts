@@ -86,8 +86,17 @@ export interface HandlerDeps {
 }
 
 /** A store failure with the HTTP status to return, e.g. 403 for "not a parent". */
+/** What failed underneath a StoreError, returned to the app for its console log. */
+export type StoreErrorDetail = {
+  /** The database call that failed, e.g. "rpc weekly_stats". */
+  op: string;
+  /** Postgres SQLSTATE or PostgREST code, e.g. "21000". */
+  code?: string;
+  message: string;
+};
+
 export class StoreError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly detail?: StoreErrorDetail) {
     super(message);
   }
 }
@@ -310,7 +319,9 @@ export function createHandler(deps: HandlerDeps): (req: Request) => Promise<Resp
       });
       return respond(run, await store.saveRun(run));
     } catch (err) {
-      if (err instanceof StoreError) return json(err.status, { error: err.message });
+      if (err instanceof StoreError) {
+        return json(err.status, err.detail ? { error: err.message, detail: err.detail } : { error: err.message });
+      }
       console.error("weekly-summary failed", err);
       return json(500, { error: "We couldn't build this week's summary just now." });
     }

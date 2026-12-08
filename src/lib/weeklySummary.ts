@@ -61,6 +61,8 @@ export async function fetchWeeklySummary(familyId: string, weekStart?: string): 
   }
   if (error instanceof FunctionsHttpError) {
     const body = await error.context.json().catch(() => null);
+    // body.detail is the underlying database error: { op, code, message }.
+    console.error('[weekly-summary] function returned', error.context.status, body?.detail ?? body);
     throw new Error(body?.error ?? "We couldn't build this week's summary just now.");
   }
   throw error;
@@ -69,9 +71,15 @@ export async function fetchWeeklySummary(familyId: string, weekStart?: string): 
 async function fetchRulesDirect(familyId: string, weekStart?: string): Promise<WeeklySummary> {
   const args = { p_family_id: familyId, p_week_start: weekStart ?? null };
   const stats = await supabase.rpc('weekly_stats', args);
-  if (stats.error) throw stats.error;
+  if (stats.error) {
+    console.error('[weekly-summary] rpc weekly_stats failed', stats.error.code, stats.error);
+    throw stats.error;
+  }
   const rules = await supabase.rpc('weekly_opportunities_rules', args);
-  if (rules.error) throw rules.error;
+  if (rules.error) {
+    console.error('[weekly-summary] rpc weekly_opportunities_rules failed', rules.error.code, rules.error);
+    throw rules.error;
+  }
 
   const bundle = stats.data as StatsBundle;
   const result = rules.data as { summary: string; opportunities: Opportunity[] };

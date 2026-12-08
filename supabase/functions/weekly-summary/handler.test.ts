@@ -15,7 +15,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { assert, assertEquals, assertMatch, assertNotEquals } from "@std/assert";
-import { createHandler, MODEL_ID, MODEL_TIMEOUT_MS } from "./handler.ts";
+import { createHandler, MODEL_ID, MODEL_TIMEOUT_MS, StoreError } from "./handler.ts";
 import {
   bundleA,
   bundleEmpty,
@@ -46,6 +46,7 @@ function setup(opts: {
   cached?: Any;
   aiCalls?: { today: number; last_at: string | null };
   timeoutMs?: number;
+  statsError?: Error;
 } = {}) {
   const calls = {
     model: [] as Any[],
@@ -57,6 +58,7 @@ function setup(opts: {
   const store = {
     weeklyStats: (familyId: string, weekStart: string | null) => {
       calls.statsArgs.push({ familyId, weekStart });
+      if (opts.statsError) return Promise.reject(opts.statsError);
       return Promise.resolve(clone(opts.bundle ?? bundleA));
     },
     weeklyRules: () => Promise.resolve(clone(rulesOutputA)),
@@ -319,4 +321,17 @@ Deno.test("AC11: a week with nothing logged makes no model call and shows no car
   assertEquals(body.source, "empty");
   assertEquals(body.opportunities, []);
   assertEquals(calls.saved[0].source, "empty");
+});
+
+// --- Database errors --------------------------------------------------------------------
+
+Deno.test("a database error keeps its friendly message and returns what failed for the app's log", async () => {
+  const detail = { op: "rpc weekly_stats", code: "21000", message: "UPDATE requires a WHERE clause" };
+  const { res, body, calls } = await run({
+    statsError: new StoreError("We couldn't reach your family's data just now.", 502, detail),
+  });
+  assertEquals(res.status, 502);
+  assertEquals(body.error, "We couldn't reach your family's data just now.");
+  assertEquals(body.detail, detail);
+  assertEquals(calls.model.length, 0);
 });

@@ -22,6 +22,8 @@ Rules:
 
 \- New tables need explicit GRANTs to `authenticated` (matching their RLS policies) in the migration that creates them: the hosted project doesn't grant public tables by default, though the local CLI stack does.
 
+\- Every UPDATE/DELETE, including inside functions, needs a WHERE clause (`where true` for all rows): the hosted project loads pg_safeupdate for API sessions and rejects them otherwise.
+
 \- Database tests are pgTAP files in supabase/tests/ (run with `supabase test db`); CI runs them along with the Deno tests.
 
 
