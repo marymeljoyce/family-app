@@ -1,6 +1,6 @@
 # Spec: Weekly Summary and Opportunities (core AI feature)
 
-Status: draft for review. Nothing here is built yet. This spec builds on `docs/PRD.md` (goals 3 and 4, user stories 5 and 6, and the metric for whether the summary names a real gap) and on CLAUDE.md. Thresholds and numbers marked "guess" have no data behind them yet and should be tuned after the validation test in `docs/problem-validation.md`.
+Status: built and deployed. The spec was written before the code. The live app has no Anthropic API key set, so it currently uses the rule-based path (section 8). This spec builds on `docs/PRD.md` (goals 3 and 4, user stories 5 and 6, and the metric for whether the summary names a real gap) and on CLAUDE.md. Thresholds and numbers marked "guess" have no data behind them yet and should be tuned after the validation test in `docs/problem-validation.md`.
 
 ## 1. What the feature does
 
@@ -425,7 +425,7 @@ Per family per week, with about 1 to 3 calls (one per day the statistics change 
 
 ## 13. Acceptance criteria
 
-The acceptance criteria are written as runnable tests. **The tests are the source of truth.** If this section and a test disagree, the test wins, and this section should be fixed. The Deno suites pass against the implementation. The pgTAP suite has not been run yet, because it needs the Supabase CLI and Docker.
+The acceptance criteria are written as runnable tests. **The tests are the source of truth.** If this section and a test disagree, the test wins, and this section should be fixed. The Deno suites pass against the implementation. The pgTAP suite runs in CI on every push.
 
 | Suite | File | Runs with | Needs |
 |---|---|---|---|

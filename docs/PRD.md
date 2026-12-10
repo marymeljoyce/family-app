@@ -1,6 +1,6 @@
 # Product Requirements: Family Time & Development Tracker (v1)
 
-Status: draft. This PRD depends on the test in `problem-validation.md`. If that test hits its stop threshold, this document should be revised or dropped, not built. Targets marked "guess" have no data behind them yet.
+Status: v1 is built, but its core assumption is untested. This PRD was written to depend on the test in `problem-validation.md`, which has not been run; the app was built ahead of it. If that test hits its stop threshold, this document should be revised or dropped. Targets marked "guess" have no data behind them yet.
 
 ## 1. Problem statement
 
@@ -46,7 +46,7 @@ These are deferred, not rejected. The reasons are the author's.
 
 ## 6. Success metrics
 
-Measurement assumes v1 has basic event logging plus the per-gap "real / not real" mark. The schema has no column for that mark yet. See open questions.
+Measurement assumes v1 has basic event logging plus the per-gap "real / not real" mark. That mark is stored in `insight_feedback`.
 
 | Metric | Target | How it is measured |
 |---|---|---|
@@ -74,7 +74,7 @@ Scale caveat: with a solo developer and a first group of about 10 to 30 families
 - Scoring a parent's or child's performance. Gaps are worded as opportunities, not failures.
 - Milestones and photo journalling, even though the schema has a `milestones` table. (This is a judgment call to keep v1 small. Reconsider it if parents ask.)
 - Goals, even though the schema has a `goals` table. (Same reasoning. Possibly v1.1.)
-- Web or desktop clients.
+- Web or desktop clients. (Changed since: a web build was added and deployed so the project can be viewed in a browser.)
 
 ## 8. Risks
 
@@ -88,8 +88,8 @@ Scale caveat: with a solo developer and a first group of about 10 to 30 families
 
 ## 9. Open questions
 
-1. Where is the per-gap real / not-real response stored? The `insights` table has no field for it, and RLS currently makes insights read-only for clients. A new table or column is needed, along with a policy allowing parents to write their own response.
-2. Are the gaps worked out by rules, by a model, or by both? What does each summary cost per family per week?
+1. Resolved: the per-gap real / not-real response is stored in `insight_feedback`, with policies that let parents write their own response.
+2. Partly resolved: rules in SQL work out the gaps, and the model only chooses among them and words them (`spec.md`). The cost per family per week is still unmeasured.
 3. What counts as "active" for the metrics: signed up, at least one child added, or at least one event logged?
 4. How should the summary handle weeks where only one parent logged, given risk 3?
 5. Which data privacy obligations apply for a Philippine launch, and does storing children's birthdates and activity history need explicit consent wording at sign-up?

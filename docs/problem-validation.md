@@ -67,7 +67,7 @@ There is a second risk that depends on the first: **even if parents log, the wee
 
 - **Who:** 10 parents recruited from school and family groups, as volunteers. Aim for parents with at least one child aged 0 to 8. Single-child families are part of the target, so include some. Make sure several have two or more children, so that the balance-between-children part of the problem also gets tested. Single-child families still test the other two pains.
 - **What to show them (day 0, about 15 minutes, in person or by call):**
-  - The existing Expo app. Note: the home screen currently shows only the family name and a list of children, with the text "Activities and weekly insights are coming next." The app has no weekly dashboard yet. For this test, show a static mock of the weekly dashboard (a picture or paper sketch) and say clearly that it is a mock. Building the real dashboard before the test would defeat the purpose of a cheap test.
+  - The existing Expo app. The weekly dashboard is built and deployed at https://family-app-six-topaz.vercel.app, so show the real "This week" screen using an invented demo family, and say clearly that the data is invented. (This test was designed to come before the dashboard, as a cheaper first step. The dashboard was built first.)
   - A sample hand-written weekly summary built from an invented week, so they know what they will get back.
 - **How they log (days 1 to 7):** concierge style. Each parent sends short messages to the author through whichever messaging app they already use. Each message gives who, what and roughly how long, for example "Me + Mia, read books, 20 min". The author enters these by hand. (Guess: Messenger or Viber will be most common for this group. Ask each parent which one they prefer.)
 - **Reminder:** one message a day at about 8:30pm, to match the persona's free window. Don't send any other nudges, so the result reflects real willingness to log.
@@ -114,7 +114,7 @@ A failed result, on the other hand, is strong evidence. If friendly volunteers u
 
 - The author's own experience of all three pains: balance between children, uncertainty about development, and uneven load between partners.
 - The author's own weekday schedule, used for the persona.
-- Access to about 10 volunteer parents through school and family groups. They haven't been contacted yet.
+- Access to about 10 volunteer parents through school and family groups. They haven't been contacted yet. This is still true at submission: contacting them is out of scope, because the project is being submitted without interviews.
 
 ### Assuming (not yet tested)
 
@@ -140,13 +140,11 @@ A failed result, on the other hand, is strong evidence. If friendly volunteers u
 The next step is the 10-parent, one-week test exactly as designed in section 6. In short:
 
 1. **Recruit** 10 volunteer parents of children aged 0 to 8 from school and family groups, including some single-child families and several with two or more children.
-2. **Day 0:** agree on the thresholds and don't move them afterwards. Show each parent the app and a sample weekly summary clearly labelled as invented.
+2. **Day 0:** agree on the thresholds and don't move them afterwards. Show each parent the app with invented demo data, and a sample weekly summary clearly labelled as invented.
 3. **Days 1 to 7:** parents log by text message, with one reminder a day at about 8:30pm. The author enters the logs by hand.
 4. **Day 8:** send each parent a hand-written summary naming 2 to 3 specific gaps from their own logs, then ask the seven questions in section 6.
 
 **Stop threshold: if fewer than 4 of the 10 parents log on 4 or more of the 7 days, stop**, whatever the other results say. Proceed only if at least 6 of 10 log on 4 or more days and at least 60% of the gaps shown are marked "real". These thresholds are guesses, and section 6 has the full decision table.
-
-One detail in section 6 is out of date: it says to show a mock because the app had no weekly dashboard. It has one now, so the mock is no longer needed. Nothing else in the test changes.
 
 ## Decisions made
 

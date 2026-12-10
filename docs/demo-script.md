@@ -2,6 +2,8 @@
 
 The point to land: **the app turns a real week into a few specific, kind suggestions, and the numbers come from the family's own data, not from the AI.** The strongest moment is logging one activity and watching a gap disappear.
 
+> **Status at submission:** no Anthropic API key is set on the live project, so the live app shows the rule-based summary ("Based on your logged activities"). The steps and lines below about the AI writing the cards only apply once a key is set. Without one, say: "This is the rule-based version. The AI path is built and tested, but it isn't switched on."
+
 ## Before you record
 
 1. **Use demo data only.** Create a demo parent account and a family called "The Rivera family" with two children: Leo (born 2022-06-01) and Mia (born 2024-05-01). Don't record your own children's data.

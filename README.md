@@ -6,10 +6,22 @@ A mobile app for parents of young children (0–8). Parents log what the family 
 
 It's a solo portfolio project, built with React Native (Expo), Supabase (Postgres, auth, row-level security, Edge Functions) and the Anthropic API.
 
-- **Why it exists, and how it will be validated before going further:** [`docs/problem-validation.md`](docs/problem-validation.md)
+- **Why it exists, and what hasn't been validated yet:** [`docs/problem-validation.md`](docs/problem-validation.md)
 - **What v1 is and isn't:** [`docs/PRD.md`](docs/PRD.md)
 - **The AI feature in detail:** [`docs/spec.md`](docs/spec.md)
 - **What I learned building it:** [`docs/reflection.md`](docs/reflection.md)
+
+## Submission Links
+
+| | |
+|---|---|
+| Live app | https://family-app-six-topaz.vercel.app |
+| Demo recording | *Link to be added* |
+| Public repo | https://github.com/marymeljoyce/family-app |
+| Problem validation | [`docs/problem-validation.md`](docs/problem-validation.md) |
+| Product requirements | [`docs/PRD.md`](docs/PRD.md) |
+| AI feature spec | [`docs/spec.md`](docs/spec.md) |
+| Reflection | [`docs/reflection.md`](docs/reflection.md) |
 
 ## What it does
 
@@ -44,7 +56,7 @@ It's a solo portfolio project, built with React Native (Expo), Supabase (Postgre
 ```
 src/app/                  screens (Expo Router)
 src/lib/                  data access, token rendering, logging form logic
-supabase/migrations/      the whole schema, in order: base tables, RLS and constraints, weekly summary, activity logging
+supabase/migrations/      the whole schema, in filename order, starting with the base tables
 supabase/config.toml      Supabase CLI settings for local development and CI
 supabase/functions/       weekly-summary Edge Function and its tests
 supabase/tests/           pgTAP database tests
@@ -137,9 +149,9 @@ Metro picks the `.web.ts` file only for web builds, so Android is unchanged.
 
 | Layer | Tool | What it covers | Runs in CI |
 |---|---|---|---|
-| Validator, Edge Function, token rendering, logging form | Deno tests (67) | Every validation rule and reason code; fallback on no key, timeout, 429, malformed JSON and refusal; rate limits and cache; the request body containing nothing identifying; number formatting; form validation | Yes |
+| Validator, Edge Function, token rendering, logging form | Deno tests (82) | Every validation rule and reason code; fallback on no key, timeout, 429, malformed JSON and refusal; rate limits and cache; the request body containing nothing identifying; number formatting; form validation | Yes |
 | Live AI path | Deno test, opt-in | The real model names the pinned gaps and passes validation. Costs one API call. | No: `RUN_LIVE_AI=1` |
-| Database | pgTAP (`supabase/tests/`) | Statistics, gap rules, week boundaries and timezones, single-child families, slots, private events, access between families, feedback, activity logging, co-parent invites | Yes |
+| Database | pgTAP (`supabase/tests/`) | Statistics, gap rules, week boundaries and timezones, single-child families, slots, private events, access between families, feedback, activity logging, co-parent invites, table privileges | Yes |
 | App type-check | `tsc` | Whole app | Yes |
 | Project health | `expo-doctor` | Dependency versions and config | Yes |
 
@@ -151,19 +163,22 @@ npx supabase start && npx supabase test db   # needs Docker
 
 The acceptance criteria were written as tests before the implementation; the spec's section 13 maps each criterion to its tests. CI (`.github/workflows/ci.yml`) runs two jobs on every push and pull request:
 
-- **checks:** `npm ci`, both type-checks, the Deno tests and `expo-doctor`;
+- **checks:** `npm ci`, both type-checks, the Deno tests, `expo-doctor` and the web build;
 - **database:** starts Postgres with the Supabase CLI, applies every migration from scratch, and runs the pgTAP suites.
 
-## What's unfinished
+## Known limitations
 
-Being honest about the gaps:
+- **No parent interviews yet.** The persona is the author's own experience, and the 10-parent test hasn't been run. The riskiest assumption, whether tired parents will log at all, is untested. See [`docs/problem-validation.md`](docs/problem-validation.md).
+- **Invite emails are not sent.** The app has no email provider, so the inviting parent shares the invite message themselves.
+- **Co-parents cannot be removed** from a family in the app. An account can also belong to only one family.
+- **The Anthropic API key is unset on the live project, so summaries use the rule-based path.** The AI path is built and tested, but the live app doesn't currently call the model.
 
-- **The core assumption is untested.** The riskiest question, whether tired parents will log at all, is meant to be answered by a one-week test with 10 parents (`docs/problem-validation.md`). That test hasn't been run. The app was built ahead of it.
-- **Invites are shared, not emailed.** The app has no email provider, so the inviting parent shares the message themselves. Also, a parent can't yet be removed from a family, and an account can only belong to one family.
+Smaller gaps:
+
 - **Logged activities can't be edited or deleted** in the app, and there's no list of past activities.
 - **Recurring events aren't expanded**, and only the last completed week can be summarised.
 - **CI doesn't check route names.** Expo's generated route types are gitignored, so in CI the type-check accepts any route string.
 - **The local Android build fails on the development machine (Windows).** `./gradlew :app:assembleDebug` stops linking `react-native-screens` and `react-native-worklets` for x86_64, with undefined libc++ symbols: the link command doesn't include the C++ runtime. It fails identically with the current and the previous Expo versions, so no recent change caused it. EAS cloud builds (Linux) succeed. My untested guess is that it's caused by the Android SDK and Gradle cache living under a Windows user folder with spaces in its name.
-- **On web,** the session is kept in `localStorage`, not encrypted the way it is on Android. Inviting a partner copies the message to the clipboard, because desktop browsers have no share sheet. The web build hasn't been tested signed in, past the sign-in screen.
+- **On web,** the session is kept in `localStorage`, not encrypted the way it is on Android. Inviting a partner copies the message to the clipboard, because desktop browsers have no share sheet. The signed-in web app has only had light manual use, with no automated browser tests.
 - **No iOS build** has been attempted.
 - **The time-windows and logging screens use typed date and time fields** rather than native pickers.
