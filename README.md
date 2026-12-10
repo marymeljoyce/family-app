@@ -16,7 +16,7 @@ It's a solo portfolio project, built with React Native (Expo), Supabase (Postgre
 | | |
 |---|---|
 | Live app | https://family-app-six-topaz.vercel.app |
-| Demo recording | *Link to be added* |
+| Demo recording | https://drive.google.com/file/d/1imYeCZSlv94gZ3OQGGyi0TSFzz5Geb_N/view?usp=sharing |
 | Public repo | https://github.com/marymeljoyce/family-app |
 | Problem validation | [`docs/problem-validation.md`](docs/problem-validation.md) |
 | Product requirements | [`docs/PRD.md`](docs/PRD.md) |
