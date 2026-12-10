@@ -37,10 +37,16 @@ The rest of this section is inference, not evidence. Claude and I worked it out 
 
 What made the problem hard was that neither error message named a cause. The local error talked about a C++ linker, and the cloud error said "Unknown error".
 
+## The main limitation
+
+The main limitation of this project is that I haven't validated the problem with any parent other than myself. I conducted no parent interviews, and I didn't run the 10-parent test I designed. The persona is my own lived experience, so it describes one household.
+
+That leaves the riskiest assumption untested: whether tired parents will log activities at all. Everything else depends on it, because without logs there is no summary. The tests and CI show that the software does what I specified. They don't show that anyone needs it or would keep using it. `problem-validation.md` (sections 8 and 9) sets out what isn't validated and how I'd test it next.
+
 ## What I'd do differently
 
-- **Reproduce a clean install before anything else.** Deleting `node_modules` and running `npm ci` locally would have shown the problem in minutes, instead of across ten cloud builds over roughly 21 hours. The CI workflow now does exactly that on every push. I'd set it up on the first day, not the last.
-- **Run the validation test before building.** My own problem validation says the riskiest assumption is whether tired parents will log at all, and that the cheapest honest test needs no app. I built the app first anyway. The engineering is better for having a spec, but the most important question is still unanswered.
+- **Run the validation test before building.** This is the change that matters most. My own problem validation says the cheapest honest test needs no app: 10 parents texting me their activities for a week. I built the app first anyway. Next time I'd run that test before writing any code, and hold myself to its stop threshold: if fewer than 4 of the 10 parents logged on at least 4 of the 7 days, I wouldn't build it. The engineering is better for having a spec, but the most important question is still unanswered.
+- **Reproduce a clean install early.** Deleting `node_modules` and running `npm ci` locally would have shown the problem in minutes, instead of across ten cloud builds over roughly 21 hours. The CI workflow now does exactly that on every push. I'd set it up on the first day, not the last.
 - **Make the database testable from the start.** The base tables began as a separate `schema.sql` outside `supabase/migrations/`, with no `supabase/config.toml`. So the pgTAP suites I'd written couldn't run with `supabase test db` until I turned the schema into the first migration, late in the project. I'd structure the schema as migrations from the first commit, and run the database tests as early as the application tests.
 - **Measure cost instead of estimating it.** The per-call cost in the spec ($0.03–0.05) is still an estimate. Token counts are logged per run, but I haven't yet run enough real summaries to replace the guess.
 

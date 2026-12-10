@@ -129,6 +129,25 @@ A failed result, on the other hand, is strong evidence. If friendly volunteers u
 - Existing alternatives fall short in the way described in section 4. This is inferred from how they are designed, not from watching people use them.
 - Generating the summaries with a model will be cheap enough per family. Plausible, but not calculated.
 
+## 8. What is not yet validated
+
+- **No parent interviews have been conducted.** The test in section 6 has not been run either. Nothing in this document is a finding from another parent.
+- **The persona is the author's own lived experience.** It describes one household. It is not a composite of several parents, and nothing here shows how typical it is.
+- **The riskiest assumption is untested.** Whether tired parents will log activities is still unknown. The app has since been built, but a working app is not evidence that parents will use it.
+
+## 9. How it would be tested next
+
+The next step is the 10-parent, one-week test exactly as designed in section 6. In short:
+
+1. **Recruit** 10 volunteer parents of children aged 0 to 8 from school and family groups, including some single-child families and several with two or more children.
+2. **Day 0:** agree on the thresholds and don't move them afterwards. Show each parent the app and a sample weekly summary clearly labelled as invented.
+3. **Days 1 to 7:** parents log by text message, with one reminder a day at about 8:30pm. The author enters the logs by hand.
+4. **Day 8:** send each parent a hand-written summary naming 2 to 3 specific gaps from their own logs, then ask the seven questions in section 6.
+
+**Stop threshold: if fewer than 4 of the 10 parents log on 4 or more of the 7 days, stop**, whatever the other results say. Proceed only if at least 6 of 10 log on 4 or more days and at least 60% of the gaps shown are marked "real". These thresholds are guesses, and section 6 has the full decision table.
+
+One detail in section 6 is out of date: it says to show a mock because the app had no weekly dashboard. It has one now, so the mock is no longer needed. Nothing else in the test changes.
+
 ## Decisions made
 
 - The persona is the hybrid parent.
